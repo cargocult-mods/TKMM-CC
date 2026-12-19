@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "BLK",
+  "kind": "test-bench",
+  "tags": [
+    "lookout-landing",
+    "test-bench",
+    "zonai"
+  ],
+  "pins": [
+    [
+      -266.1,
+      124.6,
+      -119.6
+    ]
+  ],
+  "lead_title": "Zonai Tablet by the Gate",
+  "label": "Tablet by the north gate",
+  "note": [
+    "{Normal:Notice}Someone set a Zonai field tablet by",
+    "Lookout Landing's north gate, etched",
+    "with bridge, fanboat, and balloon plans."
+  ],
+  "crumb": [
+    "{Normal:Notice}Just by Lookout Landing's north gate:",
+    "a Zonai field tablet with fanboat,",
+    "bridge, and balloon building plans."
+  ],
+  "journal": "A Zonai field tablet stands by Lookout\nLanding's north gate, etched with shrine\nnotes and bridge, fanboat, and balloon plans.",
+  "match_mod": "Test - Block 1 Autobuild Only"
+}

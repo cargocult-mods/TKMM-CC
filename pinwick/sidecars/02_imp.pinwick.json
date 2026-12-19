@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "IMP",
+  "kind": "quest",
+  "tags": [
+    "tdoh",
+    "gerudo",
+    "cave"
+  ],
+  "pins": [
+    [
+      -3354.9,
+      101.2,
+      2694.0
+    ]
+  ],
+  "lead_title": "Statue at Oasis Source",
+  "label": "A buried desert statue",
+  "note": [
+    "{Thinking:Think_00}A Gerudo courier found a small hooded",
+    "stone statue buried in the spring cave",
+    "at Oasis Source, far from the Depths."
+  ],
+  "crumb": [
+    "{Thinking:Think_00}Oasis Source spring cave in Gerudo.",
+    "A courier found a hooded stone statue",
+    "buried there, far above the Depths."
+  ],
+  "journal": "A Gerudo courier reported a small hooded\nstone statue buried inside the spring cave\nat Oasis Source, far from the Depths.",
+  "challenge_id": "CC_TDOHS2_GanondorfImprints",
+  "match_mod": "TDOH Slice 2 - Ganondorf Imprints"
+}

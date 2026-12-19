@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "RRG",
+  "kind": "quest",
+  "tags": [
+    "tdoh",
+    "eldin",
+    "shrine"
+  ],
+  "pins": [
+    [
+      2960.0,
+      643.5,
+      -2758.1
+    ]
+  ],
+  "layer": "surface",
+  "pin_anchors": [
+    {
+      "kind": "vanilla_banc",
+      "banc": "Banc/MainField/H-2_Static.bcett.byml.zs",
+      "actor": "Dungeon089"
+    }
+  ],
+  "lead_title": "High Chamber in Eldin",
+  "label": "Room above the dais",
+  "note": [
+    "{Normal:Notice}A scout's sketch of Momosik Shrine",
+    "in Eldin marks a hidden upper room",
+    "high above the blessing altar."
+  ],
+  "crumb": [
+    "{Normal:Notice}Momosik Shrine in Eldin. A scout",
+    "swears a second chamber sits",
+    "high above its blessing dais."
+  ],
+  "journal": "A scout's sketch marks Momosik Shrine in\nEldin, claiming a quiet blessing shrine\nhides a second chamber above its altar.",
+  "challenge_id": "CC_TDOHS1_RaurusRegent",
+  "match_mod": "TDOH Slice 1 - Rauru's Regret"
+}

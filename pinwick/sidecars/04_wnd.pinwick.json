@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "WND",
+  "kind": "quest",
+  "tags": [
+    "tdoh",
+    "hebra",
+    "sky",
+    "temple"
+  ],
+  "pins": [
+    [
+      -2850.5,
+      1623.7,
+      -2956.5
+    ]
+  ],
+  "lead_title": "Camp on the Wind Temple",
+  "label": "Balloon on the sky ship",
+  "note": [
+    "{Pleasure_Face:TalkPositive_01}Nella's Zonai Survey Team moored a",
+    "balloon on the Wind Temple's aft deck,",
+    "rigging ladders across the iced hull."
+  ],
+  "crumb": [
+    "{Pleasure_Face:TalkPositive_01}The Wind Temple high over Hebra.",
+    "Nella's crew landed a balloon on the",
+    "aft deck to rig ladders on the hull."
+  ],
+  "journal": "Nella's Zonai Survey Team landed a hot-air\nballoon on the Wind Temple's aft deck above\nHebra, rigging routes across the iced hull.",
+  "challenge_id": "CC_TRW_WindExpedition",
+  "match_mod": "TDOH Temple Researchers - Wind Temple"
+}

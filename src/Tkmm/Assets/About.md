@@ -4,6 +4,10 @@ Version `@@version@@` - [TKMM-CC Fork on GitHub](https://github.com/cargocult-mo
 
 > **Unofficial Fork Notice:** TKMM-CC is a floating patch stack maintained by [CargoCult Mods](https://github.com/cargocult-mods) on top of upstream TKMM. Please report TKMM-CC bugs or questions on the [TKMM-CC Issue Tracker](https://github.com/cargocult-mods/TKMM-CC/issues), not in the official TKMM Discord or upstream repository.
 
+**Added in TKMM-CC**:
+
+- **Auto-Pinwick Merge Provider (Pinwick v4):** Automatically compiles Pinwick's Lookout Landing map-lead NPC for whichever mods are enabled in your active profile, with a live editable `pinwick/` folder beside `Tkmm.exe`.
+
 ***
 
 **Upstream TKMM Written by the TKMM Team**:

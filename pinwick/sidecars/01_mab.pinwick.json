@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "MAB",
+  "kind": "quest",
+  "tags": [
+    "hyrule-field",
+    "ghosts",
+    "night"
+  ],
+  "pins": [
+    [
+      -142.0,
+      125.223,
+      131.0
+    ]
+  ],
+  "lead_title": "Mist Over Mabe Ruins",
+  "label": "Mist over Mabe Ruins",
+  "note": [
+    "{Thinking:Think}Corran's a road surveyor from here",
+    "camped west of Mabe Ruins. He says",
+    "thick mist swallows the ruins at night."
+  ],
+  "crumb": [
+    "{Thinking:Think}A road surveyor named Corran camps",
+    "west of Mabe Ruins, keeping clear",
+    "of the thick night mist."
+  ],
+  "journal": "Road surveyor Corran camps west of Mabe\nVillage Ruins in Hyrule Field. Every night,\nthick mist settles over the ruined village.",
+  "challenge_id": "CC_Mabe10_Haunting",
+  "match_mod": "Quest - The Haunting of Mabe Village"
+}

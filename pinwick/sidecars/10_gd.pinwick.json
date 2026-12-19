@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "GD",
+  "kind": "quest",
+  "tags": [
+    "tdoh",
+    "depths",
+    "skeletons"
+  ],
+  "pins": [
+    [
+      -790.5,
+      -418.8,
+      1596.9
+    ],
+    [
+      1526.6,
+      -445.9,
+      -3737.5
+    ],
+    [
+      -3850.6,
+      -713.8,
+      -3540.2
+    ],
+    [
+      -4610.0,
+      -366.9,
+      3651.6
+    ]
+  ],
+  "lead_title": "Stone of the Great Bones",
+  "label": "Stone by the bones",
+  "note": [
+    "{Thinking:Think}A stone north of Central Mine shares",
+    "its script with three giant skeletons",
+    "in the Depths. I'd love to see them."
+  ],
+  "crumb": [
+    "{Thinking:Think}A stone north of Central Mine shares",
+    "its script with three giant skeletons",
+    "in the Depths. Worth a look, I'd say."
+  ],
+  "journal": "A stone north of the Great Abandoned Central\nMine bears a curious inscription. Travelers\ncopied matching marks by three giant\nskeletons across the Depths.",
+  "challenge_id": "CC_TDOH_GD_Leviathans",
+  "match_mod": "TDOH Ghost Dragon"
+}

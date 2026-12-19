@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "id": "TRV",
+  "kind": "test-bench",
+  "tags": [
+    "tdoh",
+    "depths",
+    "test-bench",
+    "zonai"
+  ],
+  "pins": [
+    [
+      -282.5,
+      -370.7,
+      444.7
+    ]
+  ],
+  "layer": "depths",
+  "lead_title": "Depths Rigging Bench",
+  "label": "Depths flight bench",
+  "note": [
+    "{Pleasure_Face:TalkPositive_01}Surveyors rigged a Zonai bench down",
+    "in the Hyrule Field Depths stocked",
+    "with balloons, wings, rockets and lamps."
+  ],
+  "crumb": [
+    "{Pleasure_Face:TalkPositive_01}Down in the Hyrule Field Depths:",
+    "a survey bench stocked with balloons,",
+    "wings, rockets, and bright lamps."
+  ],
+  "journal": "Down in the Hyrule Field Depths stands a\nsurvey rigging bench stocked with balloons,\nwings, rockets, and lamps for dark travel.",
+  "match_mod": "TDOH Prototype - Depths Traversal Rebalance"
+}

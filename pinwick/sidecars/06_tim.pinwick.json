@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "TIM",
+  "kind": "exploration",
+  "tags": [
+    "timelines",
+    "sky",
+    "plateau"
+  ],
+  "pins": [
+    [
+      452.8,
+      1573.7,
+      650.5
+    ],
+    [
+      -830.1,
+      214.1,
+      2074.0
+    ]
+  ],
+  "layer": "surface",
+  "lead_title": "The Split Sky Island",
+  "label": "The missing sky island",
+  "note": [
+    "{Normal:Notice}Behind the sky Temple of Time, the",
+    "road ends in open air. Sky-watchers",
+    "linked it to a disc on Great Plateau."
+  ],
+  "crumb": [
+    "{Normal:Notice}Behind the sky Temple of Time, the",
+    "road ends at open air. Far below on",
+    "the Great Plateau sits a stone disc."
+  ],
+  "journal": "Behind the Temple of Time in the sky, the\nroad ends at open air. Far below on the\nGreat Plateau, a stone disc catches the sun.",
+  "match_mod": "MSQ Timelines"
+}

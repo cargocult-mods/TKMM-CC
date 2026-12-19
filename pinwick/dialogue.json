@@ -1,0 +1,115 @@
+{
+  "npc_name": "Pinwick",
+  "greeting": {
+    "0100": "Show me your notes.",
+    "0101": "Who tells you these?",
+    "0102": "Never mind.",
+    "Talk_Again": [
+      "{Normal:QuestionNormal}Did I miss a spot?"
+    ],
+    "Talk_Bye": [
+      "{Normal:Ease_01}Safe travels. Mind the wet ink!"
+    ],
+    "Talk_First1": [
+      "{Normal:Notice}Hm? Oh! Mind the ink. I only just",
+      "put that road back in."
+    ],
+    "Talk_First2": [
+      "{Pleasure_Face:TalkPositive_01}I'm Pinwick. My friend here marks",
+      "the towns. I keep the stories that",
+      "won't fit under their names."
+    ],
+    "Talk_Hello": [
+      "{Normal:Greeting}Ah, there you are! Care for a",
+      "fresh rumor or two?"
+    ],
+    "Talk_MainFirst": [
+      "{Normal}Care to see my field notes?"
+    ],
+    "Talk_Recent": [
+      "{~Normal}Anything else?"
+    ],
+    "Talk_Who1": [
+      "{Thinking:Think}Travelers, mostly. I ask two people",
+      "to draw me the same stretch of road."
+    ],
+    "Talk_Who2": [
+      "{Pleasure_Face:TalkPositive_01}Where their maps disagree, I leave",
+      "a little room in the margin."
+    ]
+  },
+  "messages": {
+    "Deck_Top": [
+      "{Normal}Which sheet would you like to see?"
+    ],
+    "Pick": [
+      "{~Normal}Which note caught your eye?"
+    ],
+    "All": [
+      "{Normal:Understand_00}I'll mark each one as we go."
+    ],
+    "AllDone": [
+      "{Normal:Ease_00}Those are all on your map now."
+    ],
+    "Marked": [
+      "{Normal:Understand_00}Marked on your map."
+    ],
+    "AlreadyBegun": [
+      "{Normal:Notice}Looks like you're already onto that.",
+      "No need for my ink there."
+    ],
+    "AlreadyMarked": [
+      "{Normal}That one's already on your map."
+    ],
+    "ClearAsk": [
+      "{Thinking:QuestionNormal}Rub out all my marks from your map?"
+    ],
+    "Cleared": [
+      "{Normal:Ease_00}All clean. Ask me anytime if",
+      "you want them back."
+    ]
+  },
+  "choices": {
+    "291": "Leave.",
+    "300": "Mark all of these.",
+    "301": "Let me choose.",
+    "290": "Erase your marks.",
+    "302": "Back.",
+    "310": "Rub them out.",
+    "311": "Leave them.",
+    "320": "Mark this one.",
+    "900": "Turn the page.",
+    "901": "Back."
+  },
+  "sheets": {
+    "Above": {
+      "label": "Above ground.",
+      "intro": [
+        "{Normal}Reports from Hyrule's roads and skies.",
+        "Mark them all, or pick one?"
+      ]
+    },
+    "Below": {
+      "label": "Below ground.",
+      "intro": [
+        "{Normal}Strange reports from the dark below.",
+        "Mark them all, or look through them?"
+      ]
+    },
+    "Benches": {
+      "label": "Field benches.",
+      "intro": [
+        "{Normal}Zonai rigs and tablets folk left out.",
+        "Mark them all, or inspect one?"
+      ]
+    },
+    "All": {
+      "label": "Field notes.",
+      "intro": [
+        "{Normal}Here are the leads I've pinned down.",
+        "Mark them all, or pick one?"
+      ]
+    }
+  },
+  "journal_ready": "Pinwick keeps his field notes by the map\nin the shelter under Lookout Landing."
+}

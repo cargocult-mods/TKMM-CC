@@ -1,0 +1,2019 @@
+using System.IO.Compression;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using BfevLibrary;
+using BfevLibrary.Core;
+using BymlLibrary;
+using BymlLibrary.Nodes.Containers;
+using BymlLibrary.Nodes.Containers.HashMap;
+using MessageStudio.Formats.BinaryText;
+using Microsoft.Extensions.Logging;
+using Revrs;
+using SarcLibrary;
+using TkSharp.Core;
+using TkSharp.Core.IO.ModSources;
+using TkSharp.Core.IO.Serialization;
+using TkSharp.Core.Models;
+using TkSharp.IO.Writers;
+using TkSharp.Merging;
+
+namespace Tkmm.Core.Providers;
+
+public static partial class PinwickMergeProvider
+{
+    private const int SchemaVersion = 1;
+    private const int SortBase = 7950;
+    private const int AutoCollapseMax = 4;
+    private const int ChoiceMax = 24;
+    private const int LineMax = 40;
+    private const int JournalMax = 47;
+
+    private static readonly uint HashNotReady = MurmurHash3_32("NotReady");
+    private static readonly uint HashReady = MurmurHash3_32("Ready");
+    private static readonly uint HashLead = MurmurHash3_32("Lead");
+    private static readonly uint HashShelved = MurmurHash3_32("Shelved");
+    private static readonly uint HashComplete = MurmurHash3_32("Complete");
+    private static readonly uint HashPinwickMet = MurmurHash3_32("CC_HO.Met");
+
+    private static readonly HashSet<string> AllowedKinds = new(StringComparer.Ordinal) {
+        "quest", "exploration", "sandbox", "test-bench"
+    };
+
+    private static readonly HashSet<string> AllowedLayers = new(StringComparer.Ordinal) {
+        "surface", "sky", "depths"
+    };
+
+    private static readonly HashSet<string> ForbiddenRoutingKeys = new(StringComparer.OrdinalIgnoreCase) {
+        "deck", "sheet", "menu", "batch", "target_sheet", "group"
+    };
+
+    private static readonly string[] BannedWords = [
+        "mod", "mods", "batch", "zip", "restbl", "romfs", "tkmm", "layer",
+        "stub", "combo", "installed", "dlc", "quest marker", "waypoint"
+    ];
+
+    private static readonly string[] Emotions = [
+        "Normal_Face", "Pleasure_Face", "Anger_Face", "Sorrow_Face", "Surprise_Face", "Thinking_Face", "Serious_Face",
+        "Normal", "Pleasure", "Angry", "Sorrow", "Surprise", "Thinking", "Serious"
+    ];
+
+    private static readonly HashSet<string> SafeVoices = new(StringComparer.Ordinal) {
+        "TalkPositive", "TalkPositive_00", "TalkPositive_01", "Greeting", "Greeting_00", "Greeting_01",
+        "Happy", "Happy_00", "Happy_01", "LaughS", "LaughS_00", "LaughS_01", "LaughL",
+        "Think", "Think_00", "Think_01", "Notice", "Notice_00", "Notice_01",
+        "Sad", "Sad_00", "Sad_01", "QuestionNormal", "QuestionNormal_00", "QuestionNormal_01",
+        "SurpriseL", "SurpriseM", "SurpriseM_01", "SurpriseS", "SurpriseS_00", "SurpriseS_01",
+        "Chat_00", "Chat_01", "Ease_00", "Ease_01", "Scare", "Angry_01", "Tired_01",
+        "Sigh", "Sigh_00", "Sigh_01", "Trouble", "Trouble_00", "Understand_00", "Determination_00", "TalkDeny_00"
+    };
+
+    private static readonly Dictionary<string, (string ChoiceLabel, string[] Intro)> SheetSpecs = new(StringComparer.Ordinal) {
+        ["Above"] = ("Above ground.", ["{Normal}Reports from Hyrule's roads and skies.", "Mark them all, or pick one?"]),
+        ["Below"] = ("Below ground.", ["{Normal}Strange reports from the dark below.", "Mark them all, or look through them?"]),
+        ["Benches"] = ("Field benches.", ["{Normal}Zonai rigs and tablets folk left out.", "Mark them all, or inspect one?"]),
+        ["All"] = ("Field notes.", ["{Normal}Here are the leads I've pinned down.", "Mark them all, or pick one?"]),
+    };
+
+    [GeneratedRegex(@"^[A-Za-z0-9_]{2,20}$")]
+    private static partial Regex LeadIdRegex();
+
+    [GeneratedRegex(@"\{(~?)([A-Za-z_]+)(?::([A-Za-z_0-9]+))?\}|\{p\}")]
+    private static partial Regex MarkupRegex();
+
+    [GeneratedRegex(@"\s+v\d+[a-z]?.*$", RegexOptions.IgnoreCase)]
+    private static partial Regex ModVersionSuffixRegex();
+
+    private sealed class ManifestEntry
+    {
+        public required string Id { get; init; }
+        public required string Kind { get; init; }
+        public required List<string> Tags { get; init; }
+        public required List<(float X, float Y, float Z)> Pins { get; init; }
+        public string? PinSource { get; init; }
+        public bool HasPinAnchors { get; init; }
+        public string? LayerOverride { get; init; }
+        public required string Label { get; init; }
+        public required string[] Note { get; init; }
+        public required string[] Crumb { get; init; }
+        public required string Journal { get; init; }
+        public string? ChallengeId { get; init; }
+        public string? Title { get; init; }
+        public string? LeadTitle { get; init; }
+        public string? MatchMod { get; init; }
+        public string? ModZip { get; init; }
+    }
+
+    private sealed class CompiledLead
+    {
+        public required string Key { get; init; }
+        public required string Kind { get; init; }
+        public required List<string> Tags { get; init; }
+        public required List<(float X, float Y, float Z)> Pins { get; init; }
+        public required string Label { get; init; }
+        public required string[] Note { get; init; }
+        public required string[] Crumb { get; init; }
+        public required string Journal { get; init; }
+        public required string Layer { get; init; }
+        public required string Title { get; init; }
+        public string? ChallengeId { get; init; }
+        public uint? StepEnumHash { get; init; }
+        public bool HasBoolExp => StepEnumHash.HasValue;
+        public List<TkChangelog> SourceChangelogs { get; init; } = [];
+    }
+
+    private sealed record SheetGroup(string Key, string ChoiceLabel, string[] Intro, List<CompiledLead> Leads);
+
+    private sealed class DialogueOverrides
+    {
+        public string? NpcName { get; set; }
+        public Dictionary<string, string> GreetingPlain { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string[]> GreetingBoxes { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, string[]> Messages { get; } = new(StringComparer.Ordinal);
+        public Dictionary<int, string> Choices { get; } = [];
+        public Dictionary<string, (string? Label, string[]? Intro)> Sheets { get; } = new(StringComparer.Ordinal);
+        public string? JournalReady { get; set; }
+    }
+
+    public static TkChangelog? CreatePinwickChangelog(
+        TkProfile profile,
+        string modsFolderPath,
+        string[] locales,
+        ITkRom tkRom,
+        string? sidecarFolderPath = null,
+        string? pinwickRootDir = null)
+    {
+        try {
+            var enabledMods = profile.Mods
+                .Where(static pm => pm.IsEnabled)
+                .Select(pm => (ProfileMod: pm, Changelogs: GetActiveChangelogs(pm)))
+                .Where(static x => x.Changelogs.Count > 0)
+                .ToList();
+
+            if (enabledMods.Count == 0) {
+                return null;
+            }
+
+            // Respect any manually enabled standalone Pinwick mod in the profile to avoid double placement
+            foreach (var (pm, changelogs) in enabledMods) {
+                if (IsManualPinwickMod(changelogs)) {
+                    TkLog.Instance.LogInformation(
+                        "[Pinwick] Skipping auto-Pinwick because manual Pinwick mod '{ModName}' is already enabled.",
+                        pm.Mod.Name);
+                    return null;
+                }
+            }
+
+            var targetLocales = locales.Length > 0 ? locales : ["USen"];
+            List<string> sidecarDirs = [];
+            if (!string.IsNullOrWhiteSpace(pinwickRootDir)) {
+                var primarySidecars = Path.Combine(pinwickRootDir, "sidecars");
+                if (Directory.Exists(primarySidecars)) sidecarDirs.Add(primarySidecars);
+            }
+            if (!string.IsNullOrWhiteSpace(sidecarFolderPath) && Directory.Exists(sidecarFolderPath)) {
+                if (!sidecarDirs.Contains(sidecarFolderPath, StringComparer.OrdinalIgnoreCase)) {
+                    sidecarDirs.Add(sidecarFolderPath);
+                }
+            }
+
+            var leads = DiscoverLeads(enabledMods, targetLocales[0], sidecarDirs);
+            if (leads.Count == 0) {
+                return null;
+            }
+
+            TkLog.Instance.LogInformation(
+                "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s): {Leads}",
+                leads.Count, string.Join(", ", leads.Select(static l => l.Key)));
+
+            return BuildPinwickChangelog(leads, targetLocales, tkRom, pinwickRootDir);
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogError(ex, "[Pinwick] Failed to build dynamic Pinwick changelog; continuing merge without auto-Pinwick.");
+            return null;
+        }
+    }
+
+    private static List<TkChangelog> GetActiveChangelogs(TkProfileMod profileMod)
+    {
+        List<TkChangelog> list = [];
+        if (profileMod.Mod.Changelog is { Source: not null } rootCl) {
+            list.Add(rootCl);
+        }
+        foreach (var group in profileMod.SelectedOptions.Values) {
+            foreach (var opt in group.OrderByDescending(static o => o.Priority)) {
+                if (opt.Changelog is { Source: not null } optCl) {
+                    list.Add(optCl);
+                }
+            }
+        }
+        return list;
+    }
+
+    private static bool IsManualPinwickMod(List<TkChangelog> changelogs)
+    {
+        foreach (var cl in changelogs) {
+            foreach (var entry in cl.ChangelogFiles) {
+                if (entry.Canonical.Equals("Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl", StringComparison.OrdinalIgnoreCase)
+                    || entry.Canonical.Equals("Event/EventFlow/CC_HO_Deck.bfevfl", StringComparison.OrdinalIgnoreCase)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<CompiledLead> DiscoverLeads(
+        List<(TkProfileMod ProfileMod, List<TkChangelog> Changelogs)> enabledMods,
+        string primaryLocale,
+        List<string> sidecarFolders)
+    {
+        List<(ManifestEntry Entry, List<TkChangelog> Changelogs, string SourceLabel)> discovered = [];
+        HashSet<string> seenIds = new(StringComparer.Ordinal);
+
+        // 1. Local editable sidecar overrides first (pinwick/sidecars/*.json and legacy pinwick-sidecars/*.json),
+        //    so user edits beside Tkmm.exe always take priority over older embedded manifests while still only
+        //    activating when the target mod is enabled in the active profile.
+        foreach (var sidecarFolderPath in sidecarFolders) {
+            if (string.IsNullOrWhiteSpace(sidecarFolderPath) || !Directory.Exists(sidecarFolderPath)) {
+                continue;
+            }
+            var sidecarFiles = Directory.EnumerateFiles(sidecarFolderPath, "*.json")
+                .OrderBy(static p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var sf in sidecarFiles) {
+                try {
+                    var rawText = File.ReadAllText(sf, Encoding.UTF8);
+                    foreach (var entry in ParseManifestPayload(rawText, Path.GetFileName(sf))) {
+                        if (seenIds.Contains(entry.Id)) {
+                            continue;
+                        }
+
+                        var matched = MatchSidecarToEnabledMod(entry, enabledMods);
+                        if (matched is null) {
+                            continue;
+                        }
+
+                        seenIds.Add(entry.Id);
+                        discovered.Add((entry, matched.Value.Changelogs, matched.Value.ProfileMod.Mod.Name));
+                    }
+                }
+                catch (Exception ex) {
+                    TkLog.Instance.LogWarning(ex, "[Pinwick] Invalid sidecar manifest '{File}'; skipping.", Path.GetFileName(sf));
+                }
+            }
+        }
+
+        // 2. Native embedded manifests: extras/pinwick.json preserved by TKMM on import (supports root & selected options)
+        foreach (var (pm, changelogs) in enabledMods) {
+            foreach (var cl in changelogs) {
+                var src = cl.Source;
+                if (src is null || !src.Exists("extras/pinwick.json")) {
+                    continue;
+                }
+
+                try {
+                    using var stream = src.OpenRead("extras/pinwick.json");
+                    using var reader = new StreamReader(stream, Encoding.UTF8);
+                    var rawText = reader.ReadToEnd();
+                    foreach (var entry in ParseManifestPayload(rawText, $"{pm.Mod.Name}::extras/pinwick.json")) {
+                        if (seenIds.Add(entry.Id)) {
+                            discovered.Add((entry, changelogs, pm.Mod.Name));
+                        }
+                    }
+                }
+                catch (Exception ex) {
+                    TkLog.Instance.LogWarning(ex, "[Pinwick] Invalid manifest in '{Mod}'; skipping.", pm.Mod.Name);
+                }
+            }
+        }
+
+        List<CompiledLead> leads = [];
+        foreach (var (entry, changelogs, sourceLabel) in discovered) {
+            string? resolvedTitle = entry.Title;
+            string? challengeLayerHint = null;
+            uint? stepEnumHash = null;
+            List<(float X, float Y, float Z)> resolvedPins = entry.Pins;
+
+            if (!string.IsNullOrEmpty(entry.ChallengeId)) {
+                var (modTitle, modLayer, hasStepEnum, challengePins) = InspectChangelogsForChallenge(changelogs, entry.ChallengeId, primaryLocale);
+                if (!string.IsNullOrWhiteSpace(modTitle)) {
+                    resolvedTitle = modTitle;
+                }
+                challengeLayerHint = modLayer;
+                if (hasStepEnum) {
+                    stepEnumHash = MurmurHash3_32($"Step_{entry.ChallengeId}");
+                }
+
+                if ((string.Equals(entry.PinSource, "challenge", StringComparison.OrdinalIgnoreCase) || resolvedPins.Count == 0)
+                    && challengePins.Count > 0) {
+                    resolvedPins = challengePins;
+                }
+                else if (resolvedPins.Count > 0 && challengePins.Count > 0 && !entry.HasPinAnchors) {
+                    // Runtime drift safeguard: warn if explicit manifest pins sit far from the mod's own Challenge destinations
+                    float minDist = float.MaxValue;
+                    foreach (var ep in resolvedPins) {
+                        foreach (var cp in challengePins) {
+                            float dx = ep.X - cp.X;
+                            float dz = ep.Z - cp.Z;
+                            float d2 = MathF.Sqrt(dx * dx + dz * dz);
+                            if (d2 < minDist) minDist = d2;
+                        }
+                    }
+                    if (minDist > 50f) {
+                        TkLog.Instance.LogWarning(
+                            "[Pinwick] Lead '{Id}' manifest pin is {Dist:F1}m away from '{Mod}' Challenge '{Ch}' destination; verify coordinates.",
+                            entry.Id, minDist, sourceLabel, entry.ChallengeId);
+                    }
+                }
+            }
+
+            if (resolvedPins.Count == 0) {
+                TkLog.Instance.LogWarning(
+                    "[Pinwick] Lead '{Id}' from '{Mod}' has no pins and no Challenge DestinationPoint; skipping.",
+                    entry.Id, sourceLabel);
+                continue;
+            }
+
+            string? rawLogTitle = entry.LeadTitle ?? resolvedTitle;
+            if (string.IsNullOrWhiteSpace(rawLogTitle)) {
+                TkLog.Instance.LogWarning(
+                    "[Pinwick] Lead '{Id}' from '{Mod}' has no resolved title (challenge_id='{Ch}'); skipping.",
+                    entry.Id, sourceLabel, entry.ChallengeId);
+                continue;
+            }
+
+            if (!IsDiegetic(rawLogTitle, out var badWord)) {
+                TkLog.Instance.LogWarning(
+                    "[Pinwick] Lead '{Id}' title '{Title}' contains non-diegetic word '{Word}'; skipping.",
+                    entry.Id, rawLogTitle, badWord);
+                continue;
+            }
+
+            string displayTitle = rawLogTitle.StartsWith("Lead:", StringComparison.OrdinalIgnoreCase)
+                ? rawLogTitle
+                : $"Lead: {rawLogTitle}";
+
+            var layer = entry.LayerOverride ?? challengeLayerHint ?? DeriveLayerFromCoords(resolvedPins);
+            leads.Add(new CompiledLead {
+                Key = entry.Id,
+                Kind = entry.Kind,
+                Tags = entry.Tags,
+                Pins = resolvedPins,
+                Label = entry.Label,
+                Note = entry.Note,
+                Crumb = entry.Crumb,
+                Journal = entry.Journal,
+                Layer = layer,
+                Title = displayTitle,
+                ChallengeId = entry.ChallengeId,
+                StepEnumHash = stepEnumHash,
+                SourceChangelogs = changelogs
+            });
+        }
+
+        return leads;
+    }
+
+    private static (TkProfileMod ProfileMod, List<TkChangelog> Changelogs)? MatchSidecarToEnabledMod(
+        ManifestEntry entry,
+        List<(TkProfileMod ProfileMod, List<TkChangelog> Changelogs)> enabledMods)
+    {
+        // Primary match for quests: exact Challenge row inside the enabled mod's Challenge changelog
+        if (!string.IsNullOrEmpty(entry.ChallengeId)) {
+            var targetRowId = $"Work/Challenge/{entry.ChallengeId}.game__challenge__Challenge.gyml";
+            foreach (var item in enabledMods) {
+                if (ChangelogsHaveChallengeRow(item.Changelogs, targetRowId)) {
+                    return item;
+                }
+            }
+        }
+
+        // Secondary match: explicit match_mod or normalized mod_zip prefix against enabled mod name
+        string? needle = !string.IsNullOrWhiteSpace(entry.MatchMod)
+            ? entry.MatchMod.Trim()
+            : DeriveMatchNeedleFromModZip(entry.ModZip);
+
+        if (!string.IsNullOrWhiteSpace(needle)) {
+            foreach (var item in enabledMods) {
+                if (item.ProfileMod.Mod.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)) {
+                    return item;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static string? DeriveMatchNeedleFromModZip(string? modZip)
+    {
+        if (string.IsNullOrWhiteSpace(modZip)) {
+            return null;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(modZip).Trim();
+        var stripped = ModVersionSuffixRegex().Replace(stem, string.Empty).Trim();
+        return string.IsNullOrWhiteSpace(stripped) ? stem : stripped;
+    }
+
+    private static IEnumerable<byte[]> ReadCanonicalEntryBytes(List<TkChangelog> changelogs, string canonical)
+    {
+        foreach (var cl in changelogs) {
+            if (cl.Source is null) continue;
+            foreach (var entry in cl.ChangelogFiles) {
+                if (!entry.Canonical.Equals(canonical, StringComparison.OrdinalIgnoreCase)) continue;
+                if (entry.Type == ChangelogEntryType.Placeholder) continue;
+
+                IEnumerable<string> paths = entry.Versions.Count == 0
+                    ? [$"romfs/{entry.Canonical}"]
+                    : entry.Versions.OrderByDescending(static v => v).Select(v => $"romfs/{entry.Canonical}{v}");
+
+                foreach (var p in paths) {
+                    if (!cl.Source.Exists(p)) continue;
+                    byte[] bytes;
+                    using (var s = cl.Source.OpenRead(p))
+                    using (var ms = new MemoryStream()) {
+                        s.CopyTo(ms);
+                        bytes = ms.ToArray();
+                    }
+                    yield return bytes;
+                    break;
+                }
+            }
+        }
+    }
+
+    private static bool ChangelogsHaveChallengeRow(List<TkChangelog> changelogs, string targetRowId)
+    {
+        foreach (var raw in ReadCanonicalEntryBytes(changelogs, "RSDB/Challenge.Product.rstbl.byml")) {
+            try {
+                var byml = Byml.FromBinary(raw);
+                if (byml.Value is IDictionary<string, Byml> map && map.ContainsKey(targetRowId)) {
+                    return true;
+                }
+                if (byml.Value is IList<Byml> arr && arr.Any(r => r.Value is IDictionary<string, Byml> row
+                    && row.TryGetValue("__RowId", out var rid)
+                    && string.Equals(rid.GetString(), targetRowId, StringComparison.Ordinal))) {
+                    return true;
+                }
+            }
+            catch {
+                // Ignore malformed files in unrelated mods
+            }
+        }
+
+        return false;
+    }
+
+    private static (string? Title, string? LayerHint, bool HasStepEnum, List<(float X, float Y, float Z)> ChallengePins) InspectChangelogsForChallenge(
+        List<TkChangelog> changelogs, string challengeId, string primaryLocale)
+    {
+        string? title = null;
+        string? layerHint = null;
+        bool hasStepEnum = false;
+        List<(float X, float Y, float Z)> challengePins = [];
+
+        // 1. Canonical title from ChallengeMsg/Info_<challengeId>.msbt in the mod's Mals SARC
+        var targetMsbt = $"ChallengeMsg/Info_{challengeId}.msbt";
+        foreach (var cl in changelogs) {
+            if (cl.Source is null || cl.MalsFiles.Count == 0) continue;
+
+            var orderedMals = cl.MalsFiles
+                .OrderByDescending(m => m.Contains(primaryLocale, StringComparison.OrdinalIgnoreCase) ? 2 : m.Contains("USen", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+
+            foreach (var malsFile in orderedMals) {
+                var relPath = $"romfs/{malsFile}";
+                if (!cl.Source.Exists(relPath)) continue;
+                try {
+                    using var s = cl.Source.OpenRead(relPath);
+                    using var ms = new MemoryStream();
+                    s.CopyTo(ms);
+                    var sarc = Sarc.FromBinary(ms.ToArray());
+                    if (sarc.TryGetValue(targetMsbt, out var msbtBytes)) {
+                        var msbt = Msbt.FromBinary(msbtBytes);
+                        if (msbt.TryGetValue("Name", out var nameEntry) && !string.IsNullOrWhiteSpace(nameEntry.Text)) {
+                            title = nameEntry.Text.Trim();
+                            break;
+                        }
+                    }
+                }
+                catch {
+                    // Try next locale
+                }
+            }
+            if (title is not null) break;
+        }
+
+        // 2. MapType layer hint from RSDB/Challenge.Product.rstbl.byml
+        var targetRowId = $"Work/Challenge/{challengeId}.game__challenge__Challenge.gyml";
+        foreach (var raw in ReadCanonicalEntryBytes(changelogs, "RSDB/Challenge.Product.rstbl.byml")) {
+            try {
+                var byml = Byml.FromBinary(raw);
+                IDictionary<string, Byml>? row = null;
+                if (byml.Value is IDictionary<string, Byml> map && map.TryGetValue(targetRowId, out var rowByml)) {
+                    row = rowByml.Value as IDictionary<string, Byml>;
+                }
+                else if (byml.Value is IList<Byml> arr) {
+                    row = arr.Select(static x => x.Value as IDictionary<string, Byml>)
+                        .FirstOrDefault(r => r is not null
+                            && r.TryGetValue("__RowId", out var rid)
+                            && string.Equals(rid.GetString(), targetRowId, StringComparison.Ordinal));
+                }
+
+                if (row is not null) {
+                    if (row.TryGetValue("MapType", out var mt)) {
+                        layerHint = mt.GetString() switch {
+                            "MinusField" => "depths",
+                            "Sky" => "sky",
+                            "MainField" => "surface",
+                            _ => null
+                        };
+                    }
+                    if (challengePins.Count == 0 && row.TryGetValue("Steps", out var stepsByml) && stepsByml.Value is IList<Byml> stepsList) {
+                        foreach (var stByml in stepsList) {
+                            if (stByml.Value is not IDictionary<string, Byml> stMap) continue;
+                            if (!stMap.TryGetValue("DestinationPoint", out var dpByml) || dpByml.Value is not IList<Byml> dpList) continue;
+                            foreach (var ptByml in dpList) {
+                                if (ptByml.Value is not IDictionary<string, Byml> ptMap) continue;
+                                if (!ptMap.TryGetValue("Pos", out var posByml) || posByml.Value is not IDictionary<string, Byml> posMap) continue;
+                                if (posMap.TryGetValue("X", out var xB) && posMap.TryGetValue("Y", out var yB) && posMap.TryGetValue("Z", out var zB)) {
+                                    var pt = (xB.GetFloat(), yB.GetFloat(), zB.GetFloat());
+                                    if (!challengePins.Contains(pt)) {
+                                        challengePins.Add(pt);
+                                    }
+                                }
+                            }
+                            if (challengePins.Count > 0) break; // Opening step destinations first
+                        }
+                    }
+                    if (layerHint is not null && challengePins.Count > 0) break;
+                }
+            }
+            catch {
+                // Fall back to coordinate heuristic
+            }
+        }
+
+        // 3. Step_<challengeId> Enum presence in GameData/GameDataList.Product.byml
+        var stepHash = MurmurHash3_32($"Step_{challengeId}");
+        foreach (var raw in ReadCanonicalEntryBytes(changelogs, "GameData/GameDataList.Product.byml")) {
+            try {
+                var gd = Byml.FromBinary(raw);
+                if (gd.Value is IDictionary<string, Byml> root) {
+                    IDictionary<string, Byml> tables = root.TryGetValue("Data", out var dataByml)
+                        && dataByml.Value is IDictionary<string, Byml> dataMap
+                        ? dataMap
+                        : root;
+
+                    if (tables.TryGetValue("Enum", out var enumByml)) {
+                        if (enumByml.Value is IDictionary<uint, Byml> hashMap && hashMap.ContainsKey(stepHash)) {
+                            hasStepEnum = true;
+                            break;
+                        }
+                        if (enumByml.Value is IList<Byml> enumArr && enumArr.Any(e => e.Value is IDictionary<string, Byml> em
+                            && em.TryGetValue("Hash", out var h)
+                            && h.Value is uint hu && hu == stepHash)) {
+                            hasStepEnum = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            catch {
+                // Skip BoolExp auto-skip if GameData changelog can't be read
+            }
+        }
+
+        return (title, layerHint, hasStepEnum, challengePins);
+    }
+
+    private static List<ManifestEntry> ParseManifestPayload(string rawJson, string source)
+    {
+        using var doc = JsonDocument.Parse(rawJson);
+        var root = doc.RootElement;
+        if (root.ValueKind != JsonValueKind.Object) {
+            throw new InvalidDataException($"{source}: manifest must be a JSON object");
+        }
+
+        if (root.TryGetProperty("leads", out var leadsEl)) {
+            if (!root.TryGetProperty("schema", out var topSchema) || topSchema.GetInt32() != SchemaVersion) {
+                throw new InvalidDataException($"{source}: expected top-level schema={SchemaVersion}");
+            }
+            if (leadsEl.ValueKind != JsonValueKind.Array || leadsEl.GetArrayLength() == 0) {
+                throw new InvalidDataException($"{source}: leads must be a non-empty array");
+            }
+
+            List<ManifestEntry> result = [];
+            int idx = 0;
+            foreach (var item in leadsEl.EnumerateArray()) {
+                result.Add(ValidateManifestEntry(item, $"{source}[{idx++}]", defaultSchema: SchemaVersion));
+            }
+            return result;
+        }
+
+        return [ValidateManifestEntry(root, source)];
+    }
+
+    private static ManifestEntry ValidateManifestEntry(JsonElement el, string source, int? defaultSchema = null)
+    {
+        if (el.ValueKind != JsonValueKind.Object) {
+            throw new InvalidDataException($"{source}: manifest entry must be a JSON object");
+        }
+
+        int schema = el.TryGetProperty("schema", out var schemaEl) ? schemaEl.GetInt32() : (defaultSchema ?? -1);
+        if (schema != SchemaVersion) {
+            throw new InvalidDataException($"{source}: expected schema={SchemaVersion}, got {schema}");
+        }
+
+        foreach (var prop in el.EnumerateObject()) {
+            if (ForbiddenRoutingKeys.Contains(prop.Name)) {
+                throw new InvalidDataException(
+                    $"{source}: forbidden presentation-routing key '{prop.Name}' in manifest; " +
+                    "store intrinsic content metadata only (kind, tags, pins) and let TKMM group leads.");
+            }
+        }
+
+        var id = GetRequiredString(el, "id", source);
+        if (!LeadIdRegex().IsMatch(id)) {
+            throw new InvalidDataException($"{source}: invalid id '{id}'");
+        }
+
+        var kind = GetRequiredString(el, "kind", source);
+        if (!AllowedKinds.Contains(kind)) {
+            throw new InvalidDataException($"{source} ({id}): invalid kind '{kind}'");
+        }
+
+        List<string> tags = [];
+        if (el.TryGetProperty("tags", out var tagsEl) && tagsEl.ValueKind != JsonValueKind.Null) {
+            if (tagsEl.ValueKind != JsonValueKind.Array) {
+                throw new InvalidDataException($"{source} ({id}): tags must be an array");
+            }
+            foreach (var t in tagsEl.EnumerateArray()) {
+                var s = t.GetString()?.Trim().ToLowerInvariant();
+                if (string.IsNullOrEmpty(s)) {
+                    throw new InvalidDataException($"{source} ({id}): empty tag");
+                }
+                tags.Add(s);
+            }
+        }
+
+        string? layerOverride = GetOptionalString(el, "layer");
+        if (layerOverride is not null && !AllowedLayers.Contains(layerOverride)) {
+            throw new InvalidDataException($"{source} ({id}): invalid layer override '{layerOverride}'");
+        }
+
+        var pinSource = GetOptionalString(el, "pin_source");
+        bool hasPinAnchors = el.TryGetProperty("pin_anchors", out var paEl) && paEl.ValueKind == JsonValueKind.Array && paEl.GetArrayLength() > 0;
+
+        List<(float X, float Y, float Z)> pins = [];
+        if (el.TryGetProperty("pins", out var pinsEl) && pinsEl.ValueKind != JsonValueKind.Null) {
+            if (pinsEl.ValueKind != JsonValueKind.Array) {
+                throw new InvalidDataException($"{source} ({id}): pins must be an array of [x, y, z]");
+            }
+            foreach (var pt in pinsEl.EnumerateArray()) {
+                if (pt.ValueKind != JsonValueKind.Array || pt.GetArrayLength() != 3) {
+                    throw new InvalidDataException($"{source} ({id}): each pin must be [x, y, z]");
+                }
+                pins.Add((pt[0].GetSingle(), pt[1].GetSingle(), pt[2].GetSingle()));
+            }
+        }
+        if (pins.Count == 0 && !string.Equals(pinSource, "challenge", StringComparison.OrdinalIgnoreCase)) {
+            throw new InvalidDataException($"{source} ({id}): pins must be a non-empty array of [x, y, z] (or set pin_source='challenge')");
+        }
+
+        var label = GetRequiredString(el, "label", source);
+        if (label.Length > ChoiceMax) {
+            throw new InvalidDataException($"{source} ({id}): label exceeds {ChoiceMax} chars");
+        }
+        EnsureDiegetic(label, $"{source}:{id}:label");
+
+        var note = GetRequiredStringArray(el, "note", $"{source}:{id}:note");
+        ValidateBoxLines(note, $"{source}:{id}:note");
+
+        var crumb = GetRequiredStringArray(el, "crumb", $"{source}:{id}:crumb");
+        ValidateBoxLines(crumb, $"{source}:{id}:crumb");
+
+        var journal = GetRequiredString(el, "journal", source);
+        ValidateJournal(journal, $"{source}:{id}:journal");
+
+        var challengeId = GetOptionalString(el, "challenge_id");
+        var title = GetOptionalString(el, "title");
+        var leadTitle = GetOptionalString(el, "lead_title");
+        if (challengeId is null && title is null && leadTitle is null) {
+            throw new InvalidDataException($"{source} ({id}): title or lead_title is required when challenge_id is absent");
+        }
+        if (title is not null) {
+            EnsureDiegetic(title, $"{source}:{id}:title");
+        }
+        if (leadTitle is not null) {
+            EnsureDiegetic(leadTitle, $"{source}:{id}:lead_title");
+        }
+
+        return new ManifestEntry {
+            Id = id,
+            Kind = kind,
+            Tags = tags,
+            Pins = pins,
+            PinSource = pinSource,
+            HasPinAnchors = hasPinAnchors,
+            LayerOverride = layerOverride,
+            Label = label,
+            Note = note,
+            Crumb = crumb,
+            Journal = journal,
+            ChallengeId = challengeId,
+            Title = title,
+            LeadTitle = leadTitle,
+            MatchMod = GetOptionalString(el, "match_mod"),
+            ModZip = GetOptionalString(el, "mod_zip")
+        };
+    }
+
+    private static string GetRequiredString(JsonElement el, string prop, string source)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(v.GetString())) {
+            throw new InvalidDataException($"{source}: '{prop}' must be a non-empty string");
+        }
+        return v.GetString()!;
+    }
+
+    private static string? GetOptionalString(JsonElement el, string prop)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind == JsonValueKind.Null) {
+            return null;
+        }
+        var s = v.GetString();
+        return string.IsNullOrWhiteSpace(s) ? null : s;
+    }
+
+    private static string[] GetRequiredStringArray(JsonElement el, string prop, string where)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind != JsonValueKind.Array || v.GetArrayLength() == 0) {
+            throw new InvalidDataException($"{where}: must be a non-empty array of strings");
+        }
+        var arr = new string[v.GetArrayLength()];
+        int i = 0;
+        foreach (var item in v.EnumerateArray()) {
+            if (item.ValueKind != JsonValueKind.String) {
+                throw new InvalidDataException($"{where}[{i}]: must be a string");
+            }
+            arr[i++] = item.GetString()!;
+        }
+        return arr;
+    }
+
+    private static string DeriveLayerFromCoords(List<(float X, float Y, float Z)> pins)
+    {
+        float y = pins[0].Y;
+        if (y < -100f) return "depths";
+        if (y > 600f) return "sky";
+        return "surface";
+    }
+
+    private static bool IsDiegetic(string text, out string? offending)
+    {
+        foreach (var w in BannedWords) {
+            if (Regex.IsMatch(text, $@"\b{Regex.Escape(w)}\b", RegexOptions.IgnoreCase)) {
+                offending = w;
+                return false;
+            }
+        }
+        offending = null;
+        return true;
+    }
+
+    private static void EnsureDiegetic(string text, string where)
+    {
+        if (!IsDiegetic(text, out var bad)) {
+            throw new InvalidDataException($"Non-diegetic word '{bad}' in {where}: '{text}'");
+        }
+    }
+
+    private static string VisibleText(string line) => MarkupRegex().Replace(line, string.Empty).Replace("*", string.Empty);
+
+    private static void ValidateBoxLines(string[] lines, string where)
+    {
+        if (lines.Length is < 1 or > 3) {
+            throw new InvalidDataException($"{where}: box must have 1..3 lines (got {lines.Length})");
+        }
+
+        string[] vis = new string[lines.Length];
+        for (int i = 0; i < lines.Length; i++) {
+            EnsureDiegetic(lines[i], where);
+            var stripped = MarkupRegex().Replace(lines[i], string.Empty);
+            if (stripped.Contains('{')) {
+                throw new InvalidDataException($"{where}: unrecognized markup brace in '{lines[i]}'");
+            }
+            vis[i] = stripped.Replace("*", string.Empty);
+            if (vis[i].Length > LineMax) {
+                throw new InvalidDataException($"{where}: line exceeds {LineMax} visible chars: '{vis[i]}'");
+            }
+        }
+
+        if (vis.Length > 1) {
+            var lastWords = vis[^1].Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (lastWords.Length < 3) {
+                throw new InvalidDataException($"{where}: multi-line box ends with fewer than 3 words: '{vis[^1]}'");
+            }
+        }
+    }
+
+    private static void ValidateJournal(string text, string where)
+    {
+        EnsureDiegetic(text, where);
+        foreach (var line in text.Split('\n')) {
+            if (line.Length > JournalMax) {
+                throw new InvalidDataException($"{where}: journal line exceeds {JournalMax} chars: '{line}'");
+            }
+        }
+    }
+
+    private static string RenderMarkupLine(string line)
+    {
+        const string pauseTag = "\u000e\u0005\u0000\u0000";
+        const string redOn = "\u000e\u0000\u0003\u0002\u0000";
+        const string redOff = "\u000e\u0000\u0003\u0002\uffff";
+
+        string replaced = MarkupRegex().Replace(line, m => {
+            if (m.Value == "{p}") {
+                return pauseTag;
+            }
+
+            bool silent = m.Groups[1].Value == "~";
+            string emo = m.Groups[2].Value;
+            string voice = m.Groups[3].Value;
+
+            int emoIdx = Array.IndexOf(Emotions, emo);
+            if (emoIdx < 0) {
+                throw new InvalidDataException($"Unknown emotion tag '{emo}'");
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("\u000e\u0003\u0000\u0002");
+            sb.Append((char)(emoIdx | (silent ? 0x100 : 0)));
+
+            if (!string.IsNullOrEmpty(voice)) {
+                if (!SafeVoices.Contains(voice)) {
+                    throw new InvalidDataException($"Unsafe voice tag '{voice}'");
+                }
+                sb.Append("\u000e\u0004\u0000");
+                sb.Append((char)(2 + 2 * voice.Length));
+                sb.Append((char)(2 * voice.Length));
+                sb.Append(voice);
+            }
+
+            return sb.ToString();
+        });
+
+        var parts = replaced.Split('*');
+        if (parts.Length % 2 == 0) {
+            throw new InvalidDataException($"Unbalanced '*' emphasis in '{line}'");
+        }
+
+        if (parts.Length == 1) {
+            return replaced;
+        }
+
+        var finalSb = new StringBuilder();
+        for (int i = 0; i < parts.Length; i++) {
+            if (i % 2 == 0) {
+                finalSb.Append(parts[i]);
+            }
+            else {
+                finalSb.Append(redOn).Append(parts[i]).Append(redOff);
+            }
+        }
+        return finalSb.ToString();
+    }
+
+    private static string RenderBoxText(string[] lines)
+    {
+        var padded = new string[3];
+        for (int i = 0; i < 3; i++) {
+            padded[i] = i < lines.Length ? RenderMarkupLine(lines[i]) : string.Empty;
+        }
+        return (string.Join('\n', padded) + "\n").TrimEnd('\n');
+    }
+
+    private static List<SheetGroup> GroupLeads(List<CompiledLead> leads, DialogueOverrides? dialogue = null)
+    {
+        (string ChoiceLabel, string[] Intro) ResolveSheet(string key)
+        {
+            var (defLbl, defIntro) = SheetSpecs[key];
+            if (dialogue is not null && dialogue.Sheets.TryGetValue(key, out var ov)) {
+                return (ov.Label ?? defLbl, ov.Intro ?? defIntro);
+            }
+            return (defLbl, defIntro);
+        }
+
+        if (leads.Count <= AutoCollapseMax) {
+            var (lbl, intro) = ResolveSheet("All");
+            return [new SheetGroup("All", lbl, intro, [.. leads])];
+        }
+
+        var buckets = new Dictionary<string, List<CompiledLead>>(StringComparer.Ordinal) {
+            ["Above"] = [],
+            ["Below"] = [],
+            ["Benches"] = []
+        };
+
+        foreach (var lead in leads) {
+            if (lead.Kind == "test-bench") {
+                buckets["Benches"].Add(lead);
+            }
+            else if (lead.Layer == "depths") {
+                buckets["Below"].Add(lead);
+            }
+            else {
+                buckets["Above"].Add(lead);
+            }
+        }
+
+        List<SheetGroup> sheets = [];
+        foreach (var key in new[] { "Above", "Below", "Benches" }) {
+            if (buckets[key].Count > 0) {
+                var (lbl, intro) = ResolveSheet(key);
+                sheets.Add(new SheetGroup(key, lbl, intro, buckets[key]));
+            }
+        }
+        return sheets;
+    }
+
+    private static List<List<CompiledLead>> Paginate(List<CompiledLead> items)
+    {
+        List<List<CompiledLead>> pages = [];
+        int pos = 0;
+        while (items.Count - pos > 3) {
+            pages.Add([items[pos], items[pos + 1]]);
+            pos += 2;
+        }
+        pages.Add(items.GetRange(pos, items.Count - pos));
+        return pages;
+    }
+
+    private static string Cid(string key) => $"CC_HO_{key}";
+    private static string MarkedFlag(string key) => $"CC_HO.Marked.{key}";
+    private static string ExpName(string key) => $"CC_HO_{key}_Pin0_Begun_Exp";
+
+    private sealed class DeckFlowBuilder
+    {
+        private readonly Flowchart _fc;
+        private readonly Dictionary<string, string[]> _msgs;
+        private readonly Dictionary<int, string> _choices;
+        public HashSet<string> UsedMsgs { get; } = new(StringComparer.Ordinal);
+        public HashSet<int> UsedChoices { get; } = [];
+
+        private const short ActorStarter = 0;
+        private const short ActorGameData = 1;
+        private const short ActorGameSystem = 2;
+        private const short ActorEventSystem = 3;
+        private const short ActorChallenge = 4;
+
+        private const short ActTalk = 0;
+        private const short ActSetBool = 0;
+        private const short ActWait = 0;
+        private const short ActProgress = 0;
+        private const short ActRollback = 1;
+
+        private const short QryBool = 0;
+        private const short QryBoolExp = 1;
+        private const short QryChoice2 = 0;
+        private const short QryChoice3 = 1;
+        private const short QryChoice4 = 2;
+
+        public DeckFlowBuilder(Dictionary<string, string[]> msgs, Dictionary<int, string> choices)
+        {
+            _msgs = msgs;
+            _choices = choices;
+            _fc = new Flowchart("CC_HO_Deck");
+
+            _fc.Actors.Add(MakeActor("Npc_EventStarter", ["EventTalk"], ["EventQueryIsOnRecentTalkFlag"], exceptionalBindType: 1));
+            _fc.Actors.Add(MakeActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool", "EventQueryIsGameDataBoolExp"]));
+            _fc.Actors.Add(MakeActor("GameSystemActor", [], ["EventQueryTalkChoice2", "EventQueryTalkChoice3", "EventQueryTalkChoice4"]));
+            _fc.Actors.Add(MakeActor("EventSystemActor", ["EventWait"], []));
+            _fc.Actors.Add(MakeActor("ChallengeSystemActor", ["EventTriggerProgressChallengeStep", "EventTriggerRollbackChallengeStep"], []));
+        }
+
+        private static Actor MakeActor(string name, List<string> actions, List<string> queries, int? exceptionalBindType = null)
+        {
+            var p = new Container();
+            p["EventMemberCreateMethod"] = new ContainerItem { Int = 0 };
+            if (exceptionalBindType.HasValue) {
+                p["ExceptionalBindType"] = new ContainerItem { Int = exceptionalBindType.Value };
+            }
+            p["IsBindNearestActor"] = new ContainerItem { Bool = false };
+            p["IsGrounding"] = new ContainerItem { Bool = false };
+            p["IsWorld"] = new ContainerItem { Bool = false };
+            p["UseEventAS"] = new ContainerItem { String = "" };
+            p["UseEventModelAnime"] = new ContainerItem { String = "" };
+
+            return new Actor {
+                Name = name,
+                SecondaryName = "",
+                ArgumentName = "",
+                EntryPointIndex = -1,
+                CutNumber = 1,
+                Actions = actions,
+                Queries = queries,
+                Parameters = p
+            };
+        }
+
+        private short AddEvent(Event ev)
+        {
+            short idx = (short)_fc.Events.Count;
+            _fc.Events.Add(ev);
+            return idx;
+        }
+
+        private string NextName() => $"Event{_fc.Events.Count}";
+
+        private static Container BuildTalkParams(string label, int[]? choiceLabels)
+        {
+            int count = choiceLabels?.Length ?? 0;
+            var p = new Container();
+            p["ASName"] = new ContainerItem { String = "" };
+            p["ChangeMstxtForActor"] = new ContainerItem { Bool = false };
+            // Runtime matrix: ChoiceCancelNo = 0 renders B on the final choice and routes physical B to it
+            p["ChoiceCancelNo"] = new ContainerItem { Int = 0 };
+            p["ChoiceDefaultNo"] = new ContainerItem { Int = 0 };
+            p["ChoiceLabel1"] = new ContainerItem { Int = count >= 1 ? choiceLabels![0] : 0 };
+            p["ChoiceLabel2"] = new ContainerItem { Int = count >= 2 ? choiceLabels![1] : 0 };
+            p["ChoiceLabel3"] = new ContainerItem { Int = count >= 3 ? choiceLabels![2] : 0 };
+            p["ChoiceLabel4"] = new ContainerItem { Int = count >= 4 ? choiceLabels![3] : 0 };
+            p["ChoiceNumber"] = new ContainerItem { Int = count };
+            p["EndDialogOption"] = new ContainerItem { Int = 0 };
+            p["IsAnimeDriven"] = new ContainerItem { Bool = false };
+            p["IsAnonymous"] = new ContainerItem { Bool = false };
+            p["IsCloseDialog"] = new ContainerItem { Bool = true };
+            p["IsNotBecomeSpeaker"] = new ContainerItem { Bool = false };
+            p["IsNotOpenIfSkipedMostRecent"] = new ContainerItem { Bool = false };
+            p["IsOverrideStyle"] = new ContainerItem { Bool = false };
+            p["IsPlayASAllSlot"] = new ContainerItem { Bool = false };
+            p["IsWaitEnd"] = new ContainerItem { Bool = true };
+            p["MessageId"] = new ContainerItem { String = $"EventFlowMsg/CC_HO_Deck:{label}" };
+            p["NotPlayLipSyncAnim"] = new ContainerItem { Bool = false };
+            p["OverrideStyle"] = new ContainerItem { Int = 0 };
+            return p;
+        }
+
+        public short Talk(string label, short nextIdx = -1)
+        {
+            UsedMsgs.Add(label);
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorStarter,
+                ActorActionIndex = ActTalk,
+                Parameters = BuildTalkParams(label, null),
+                NextEventIndex = nextIdx
+            });
+        }
+
+        public short Ask(string label, int[] choiceIds)
+        {
+            UsedMsgs.Add(label);
+            foreach (var c in choiceIds) UsedChoices.Add(c);
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorStarter,
+                ActorActionIndex = ActTalk,
+                Parameters = BuildTalkParams(label, choiceIds),
+                NextEventIndex = -1
+            });
+        }
+
+        public short Menu(short askIdx, short[] targets)
+        {
+            short qIdx = targets.Length switch {
+                2 => QryChoice2,
+                3 => QryChoice3,
+                4 => QryChoice4,
+                _ => throw new InvalidOperationException($"Unsupported choice count {targets.Length}")
+            };
+
+            var sw = new SwitchEvent(NextName()) {
+                ActorIndex = ActorGameSystem,
+                ActorQueryIndex = qIdx,
+                Parameters = new Container()
+            };
+            for (int i = 0; i < targets.Length; i++) {
+                sw.SwitchCases.Add(new SwitchEvent.SwitchCase(i, (ushort)targets[i]));
+            }
+            short swIdx = AddEvent(sw);
+            ((ActionEvent)_fc.Events[askIdx]).NextEventIndex = swIdx;
+            return swIdx;
+        }
+
+        public short Wait(int frames, short nextIdx = -1)
+        {
+            var p = new Container();
+            p["Frames"] = new ContainerItem { Int = frames };
+            p["IsWaitEnd"] = new ContainerItem { Bool = true };
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorEventSystem,
+                ActorActionIndex = ActWait,
+                Parameters = p,
+                NextEventIndex = nextIdx
+            });
+        }
+
+        public short SetBool(string name, bool value, short nextIdx = -1)
+        {
+            var p = new Container();
+            p["GameDataName"] = new ContainerItem { String = name };
+            p["Index"] = new ContainerItem { Int = -1 };
+            p["Value"] = new ContainerItem { Bool = value };
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorGameData,
+                ActorActionIndex = ActSetBool,
+                Parameters = p,
+                NextEventIndex = nextIdx
+            });
+        }
+
+        public short QueryBool(string name, short onTrue, short onFalse)
+        {
+            var p = new Container();
+            p["GameDataName"] = new ContainerItem { String = name };
+            p["Index"] = new ContainerItem { Int = -1 };
+            var sw = new SwitchEvent(NextName()) {
+                ActorIndex = ActorGameData,
+                ActorQueryIndex = QryBool,
+                Parameters = p
+            };
+            sw.SwitchCases.Add(new SwitchEvent.SwitchCase(0, (ushort)onTrue));
+            sw.SwitchCases.Add(new SwitchEvent.SwitchCase(1, (ushort)onFalse));
+            return AddEvent(sw);
+        }
+
+        public short QueryBoolExp(string name, short onTrue, short onFalse)
+        {
+            var p = new Container();
+            p["GameDataName"] = new ContainerItem { String = name };
+            var sw = new SwitchEvent(NextName()) {
+                ActorIndex = ActorGameData,
+                ActorQueryIndex = QryBoolExp,
+                Parameters = p
+            };
+            sw.SwitchCases.Add(new SwitchEvent.SwitchCase(0, (ushort)onTrue));
+            sw.SwitchCases.Add(new SwitchEvent.SwitchCase(1, (ushort)onFalse));
+            return AddEvent(sw);
+        }
+
+        public short Progress(string key, string step, short nextIdx = -1, bool showUi = true)
+        {
+            var p = new Container();
+            p["ChallengeName"] = new ContainerItem { String = Cid(key) };
+            p["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = !showUi };
+            p["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = false };
+            p["StepName"] = new ContainerItem { String = step };
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorChallenge,
+                ActorActionIndex = ActProgress,
+                Parameters = p,
+                NextEventIndex = nextIdx
+            });
+        }
+
+        public short RollbackToReady(string key, short nextIdx = -1)
+        {
+            var p = new Container();
+            p["ChallengeName"] = new ContainerItem { String = Cid(key) };
+            p["ChallengeStep"] = new ContainerItem { String = "Ready" };
+            p["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = true };
+            p["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
+            return AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorChallenge,
+                ActorActionIndex = ActRollback,
+                Parameters = p,
+                NextEventIndex = nextIdx
+            });
+        }
+
+        // Vanilla Npc_Kakariko014 sequential pattern: fire non-blocking Challenge UI banner,
+        // then open dialogue immediately underneath with zero forced wait or empty dialog box.
+        public short MarkWithCrumb(string key, short nextIdx)
+        {
+            short talkIdx = Talk($"Crumb_{key}", nextIdx);
+            short progIdx = Progress(key, "Lead", talkIdx, showUi: true);
+            return SetBool(MarkedFlag(key), true, progIdx);
+        }
+
+        // Single-pick confirmation: avoids repeating Note_<key> after the player just read it.
+        public short MarkSingle(string key, short nextIdx)
+        {
+            short talkIdx = Talk("Marked", nextIdx);
+            short progIdx = Progress(key, "Lead", talkIdx, showUi: true);
+            return SetBool(MarkedFlag(key), true, progIdx);
+        }
+
+        public byte[] BuildBinary(short entryIdx)
+        {
+            _fc.EntryPoints.Add("Menu", new EntryPoint {
+                EventIndex = entryIdx,
+                SubFlowEventIndices = []
+            });
+
+            var bfev = new BfevFile {
+                FileName = "CC_HO_Deck",
+                Version = "0.3.0.0"
+            };
+            bfev.Flowcharts.Add("CC_HO_Deck", _fc);
+            return bfev.ToBinary();
+        }
+    }
+
+    private static (byte[] DeckFlowBytes, byte[] DeckMsbtBytes) BuildDeckFlowAndMsbt(
+        List<CompiledLead> leads, List<SheetGroup> sheets, DialogueOverrides? dialogue = null)
+    {
+        var msgs = new Dictionary<string, string[]>(StringComparer.Ordinal) {
+            ["Deck_Top"] = ["{Normal}Which sheet would you like to see?"],
+            ["Pick"] = ["{~Normal}Which note caught your eye?"],
+            ["All"] = ["{Normal:Understand_00}I'll mark each one as we go."],
+            ["AllDone"] = ["{Normal:Ease_00}Those are all on your map now."],
+            ["Marked"] = ["{Normal:Understand_00}Marked on your map."],
+            ["AlreadyBegun"] = ["{Normal:Notice}Looks like you're already onto that.", "No need for my ink there."],
+            ["AlreadyMarked"] = ["{Normal}That one's already on your map."],
+            ["ClearAsk"] = ["{Thinking:QuestionNormal}Rub out all my marks from your map?"],
+            ["Cleared"] = ["{Normal:Ease_00}All clean. Ask me anytime if", "you want them back."],
+        };
+
+        var choices = new Dictionary<int, string> {
+            [291] = "Leave.",
+            [300] = "Mark all of these.",
+            [301] = "Let me choose.",
+            [290] = "Erase your marks.",
+            [302] = "Back.",
+            [310] = "Rub them out.",
+            [311] = "Leave them.",
+            [320] = "Mark this one.",
+            [900] = "Turn the page.",
+            [901] = "Back.",
+        };
+
+        if (dialogue is not null) {
+            foreach (var (k, v) in dialogue.Messages) msgs[k] = v;
+            foreach (var (k, v) in dialogue.Choices) choices[k] = v;
+        }
+
+        bool singleSheet = sheets.Count == 1;
+        for (int si = 0; si < sheets.Count; si++) {
+            choices[200 + si] = sheets[si].ChoiceLabel;
+            msgs[$"Deck_{sheets[si].Key}"] = sheets[si].Intro;
+        }
+
+        var leadIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < leads.Count; i++) {
+            leadIndex[leads[i].Key] = i;
+            choices[1000 + i] = leads[i].Label;
+            msgs[$"Note_{leads[i].Key}"] = leads[i].Note;
+            msgs[$"Crumb_{leads[i].Key}"] = leads[i].Crumb;
+        }
+
+        var ctx = new DeckFlowBuilder(msgs, choices);
+        short leave = ctx.Wait(3, -1);
+
+        short topAsk = singleSheet
+            ? (short)-1
+            : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 291]);
+
+        short clearAsk = ctx.Ask("ClearAsk", [310, 311]);
+        short clearCur = leave;
+        for (int i = leads.Count - 1; i >= 0; i--) {
+            var k = leads[i].Key;
+            var rb = ctx.RollbackToReady(k, clearCur);
+            var unset = ctx.SetBool(MarkedFlag(k), false, rb);
+            clearCur = ctx.QueryBool(MarkedFlag(k), unset, clearCur);
+        }
+
+        short AddIfOpen(CompiledLead lead, short nextIdx)
+        {
+            var mark = ctx.MarkWithCrumb(lead.Key, nextIdx);
+            var checkMarked = ctx.QueryBool(MarkedFlag(lead.Key), nextIdx, mark);
+            return lead.HasBoolExp
+                ? ctx.QueryBoolExp(ExpName(lead.Key), nextIdx, checkMarked)
+                : checkMarked;
+        }
+
+        List<short> deckEntries = [];
+        foreach (var sheet in sheets) {
+            int backChoice = singleSheet ? 291 : 302;
+            short deckAsk = ctx.Ask($"Deck_{sheet.Key}", [300, 301, 290, backChoice]);
+
+            short bulk = ctx.Talk("AllDone", leave);
+            for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
+                bulk = AddIfOpen(sheet.Leads[i], bulk);
+            }
+            short markAll = ctx.Talk("All", bulk);
+
+            var pages = Paginate(sheet.Leads);
+            var pageAsks = new short[pages.Count];
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<int> cids = [.. pages[pi].Select(l => 1000 + leadIndex[l.Key])];
+                if (pi < pages.Count - 1) cids.Add(900);
+                cids.Add(901);
+                pageAsks[pi] = ctx.Ask("Pick", [.. cids]);
+            }
+
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<short> targets = [];
+                foreach (var lead in pages[pi]) {
+                    short noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 901]);
+                    short markOne = ctx.MarkSingle(lead.Key, leave);
+                    ctx.Menu(noteAsk, [markOne, pageAsks[pi]]);
+
+                    short alreadyMarked = ctx.Talk("AlreadyMarked", pageAsks[pi]);
+                    short entry = ctx.QueryBool(MarkedFlag(lead.Key), alreadyMarked, noteAsk);
+                    if (lead.HasBoolExp) {
+                        short alreadyBegun = ctx.Talk("AlreadyBegun", pageAsks[pi]);
+                        entry = ctx.QueryBoolExp(ExpName(lead.Key), alreadyBegun, entry);
+                    }
+                    targets.Add(entry);
+                }
+                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
+                targets.Add(pi > 0 ? pageAsks[pi - 1] : deckAsk);
+                ctx.Menu(pageAsks[pi], [.. targets]);
+            }
+
+            ctx.Menu(deckAsk, [markAll, pageAsks[0], clearAsk, singleSheet ? leave : topAsk]);
+            deckEntries.Add(deckAsk);
+        }
+
+        short menuEntry;
+        if (singleSheet) {
+            ctx.Menu(clearAsk, [ctx.Talk("Cleared", clearCur), deckEntries[0]]);
+            menuEntry = deckEntries[0];
+        }
+        else {
+            ctx.Menu(clearAsk, [ctx.Talk("Cleared", clearCur), topAsk]);
+            ctx.Menu(topAsk, [.. deckEntries, leave]);
+            menuEntry = topAsk;
+        }
+
+        // Silent 0-frame sweep on opening Pinwick's menu: roll any already-started or completed leads
+        // back to Ready so they disappear cleanly from the Adventure Log (also cleans up older saves).
+        short rootEntry = menuEntry;
+        for (int i = leads.Count - 1; i >= 0; i--) {
+            var lead = leads[i];
+            if (!lead.HasBoolExp) continue;
+            var rb = ctx.RollbackToReady(lead.Key, rootEntry);
+            var unset = ctx.SetBool(MarkedFlag(lead.Key), false, rb);
+            rootEntry = ctx.QueryBoolExp(ExpName(lead.Key), unset, rootEntry);
+        }
+
+        byte[] flowBytes = ctx.BuildBinary(rootEntry);
+
+        var deckMsbt = new Msbt();
+        foreach (var k in ctx.UsedMsgs.OrderBy(static x => x, StringComparer.Ordinal)) {
+            deckMsbt[k] = new MsbtEntry { Text = RenderBoxText(msgs[k]) };
+        }
+        foreach (var n in ctx.UsedChoices.OrderBy(static x => x)) {
+            deckMsbt[$"{n:0000}"] = new MsbtEntry { Text = choices[n] };
+        }
+        using var msbtStream = new MemoryStream();
+        deckMsbt.WriteBinary(msbtStream);
+
+        return (flowBytes, msbtStream.ToArray());
+    }
+
+    private static byte[] BuildChallengeChangelogByml(List<CompiledLead> leads)
+    {
+        var map = new BymlMap();
+        for (int idx = 0; idx < leads.Count; idx++) {
+            var lead = leads[idx];
+            string rowId = $"Work/Challenge/{Cid(lead.Key)}.game__challenge__Challenge.gyml";
+            string bo = lead.HasBoolExp ? ExpName(lead.Key) : "";
+
+            var destPts = new BymlArray();
+            foreach (var (x, y, z) in lead.Pins) {
+                destPts.Add(new Byml(new BymlMap {
+                    ["$type"] = new Byml("game__challenge__DestinationPos"),
+                    ["BlackOutFlag"] = new Byml(bo),
+                    ["Pos"] = new Byml(new BymlMap {
+                        ["X"] = new Byml(x),
+                        ["Y"] = new Byml(y),
+                        ["Z"] = new Byml(z),
+                    })
+                }));
+            }
+
+            // Only Ready -> Lead (no Shelved limbo, no ForceProgressGameData pushing to Complete).
+            // When the target mod's quest starts, the auto-spliced EventTriggerRollbackChallengeStep("Ready")
+            // rolls Pinwick's lead back to Ready so it disappears completely from the Adventure Log.
+            var steps = new BymlArray {
+                new Byml(new BymlMap {
+                    ["DestinationPoint"] = new Byml(new BymlArray()),
+                    ["ForceProgressGameData"] = new Byml(""),
+                    ["IsMiniGame"] = new Byml(false),
+                    ["IsNotChangeAdventureLog"] = new Byml(true),
+                    ["Name"] = new Byml("Ready"),
+                    ["Participants"] = new Byml(new BymlArray()),
+                    ["SheikahCameraTarget"] = new Byml(new BymlArray()),
+                }),
+                new Byml(new BymlMap {
+                    ["DestinationPoint"] = new Byml(destPts),
+                    ["ForceProgressGameData"] = new Byml(""),
+                    ["IsMiniGame"] = new Byml(false),
+                    ["IsNotChangeAdventureLog"] = new Byml(false),
+                    ["Name"] = new Byml("Lead"),
+                    ["Participants"] = new Byml(new BymlArray()),
+                    ["SheikahCameraTarget"] = new Byml(new BymlArray()),
+                })
+            };
+
+            map[rowId] = new Byml(new BymlMap {
+                ["__RowId"] = new Byml(rowId),
+                ["RequestActor"] = new Byml("Work/Actor/Npc_CC_HO_Cartographer.engine__actor__ActorParam.gyml"),
+                ["RequestLocation"] = new Byml("Work/Location/City_BaseCamp.game__location__Location.gyml"),
+                ["SortIndex"] = new Byml(SortBase + idx),
+                ["Steps"] = new Byml(steps)
+            });
+        }
+
+        using var ms = new MemoryStream();
+        new Byml(map).WriteBinary(ms, Endianness.Little, 7);
+        return ms.ToArray();
+    }
+
+    private static byte[] BuildGameDataChangelogByml(List<CompiledLead> leads)
+    {
+        var bools = new BymlHashMap32 {
+            [HashPinwickMet] = new Byml(new BymlMap {
+                ["DefaultValue"] = new Byml(false),
+                ["Hash"] = new Byml(HashPinwickMet),
+                ["ResetTypeValue"] = new Byml(16),
+                ["SaveFileIndex"] = new Byml(0)
+            })
+        };
+
+        var enums = new BymlHashMap32();
+        var boolExps = new BymlHashMap32();
+
+        foreach (var lead in leads) {
+            uint mh = MurmurHash3_32(MarkedFlag(lead.Key));
+            bools[mh] = new Byml(new BymlMap {
+                ["DefaultValue"] = new Byml(false),
+                ["Hash"] = new Byml(mh),
+                ["ResetTypeValue"] = new Byml(16),
+                ["SaveFileIndex"] = new Byml(0)
+            });
+
+            uint sh = MurmurHash3_32($"Step_{Cid(lead.Key)}");
+            enums[sh] = new Byml(new BymlMap {
+                ["DefaultValue"] = new Byml(HashNotReady),
+                ["Hash"] = new Byml(sh),
+                ["RawValues"] = new Byml(new BymlArray {
+                    new Byml("NotReady"), new Byml("Ready"), new Byml("Lead"), new Byml("Shelved"), new Byml("Complete")
+                }),
+                ["ResetTypeValue"] = new Byml(16),
+                ["SaveFileIndex"] = new Byml(0),
+                ["Values"] = new Byml(new BymlArray {
+                    new Byml(HashNotReady), new Byml(HashReady), new Byml(HashLead), new Byml(HashShelved), new Byml(HashComplete)
+                })
+            });
+
+            if (lead.StepEnumHash is { } qh) {
+                uint eh = MurmurHash3_32(ExpName(lead.Key));
+                var ops = new BymlArray {
+                    new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }),
+                    new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashNotReady) }),
+                    new Byml(new BymlArray { new Byml(5UL) }),
+                    new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }),
+                    new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashReady) }),
+                    new Byml(new BymlArray { new Byml(5UL) }),
+                    new Byml(new BymlArray { new Byml(3UL) }),
+                };
+                boolExps[eh] = new Byml(new BymlMap {
+                    ["Hash"] = new Byml(eh),
+                    ["ResetTypeValue"] = new Byml(0),
+                    ["SaveFileIndex"] = new Byml(-1),
+                    ["Values"] = new Byml(ops)
+                });
+            }
+        }
+
+        var root = new BymlMap {
+            ["Bool"] = new Byml(bools),
+            ["Enum"] = new Byml(enums),
+        };
+        if (boolExps.Count > 0) {
+            root["BoolExp"] = new Byml(boolExps);
+        }
+
+        using var ms = new MemoryStream();
+        new Byml(root).WriteBinary(ms, Endianness.Little, 7);
+        return ms.ToArray();
+    }
+
+    private static DialogueOverrides? LoadDialogueOverrides(string? pinwickRootDir)
+    {
+        if (string.IsNullOrWhiteSpace(pinwickRootDir)) return null;
+        var path = Path.Combine(pinwickRootDir, "dialogue.json");
+        if (!File.Exists(path)) return null;
+
+        try {
+            using var doc = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            var ov = new DialogueOverrides {
+                NpcName = GetOptionalString(root, "npc_name"),
+                JournalReady = GetOptionalString(root, "journal_ready")
+            };
+
+            if (root.TryGetProperty("greeting", out var gEl) && gEl.ValueKind == JsonValueKind.Object) {
+                foreach (var prop in gEl.EnumerateObject()) {
+                    if (prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { } s) {
+                        ov.GreetingPlain[prop.Name] = s;
+                    }
+                    else if (prop.Value.ValueKind == JsonValueKind.Array && prop.Value.GetArrayLength() is >= 1 and <= 3) {
+                        ov.GreetingBoxes[prop.Name] = [.. prop.Value.EnumerateArray().Select(static x => x.GetString() ?? "")];
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("messages", out var mEl) && mEl.ValueKind == JsonValueKind.Object) {
+                foreach (var prop in mEl.EnumerateObject()) {
+                    if (prop.Value.ValueKind == JsonValueKind.Array && prop.Value.GetArrayLength() is >= 1 and <= 3) {
+                        ov.Messages[prop.Name] = [.. prop.Value.EnumerateArray().Select(static x => x.GetString() ?? "")];
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("choices", out var cEl) && cEl.ValueKind == JsonValueKind.Object) {
+                foreach (var prop in cEl.EnumerateObject()) {
+                    if (int.TryParse(prop.Name, out var cid) && prop.Value.ValueKind == JsonValueKind.String && prop.Value.GetString() is { } s) {
+                        ov.Choices[cid] = s;
+                    }
+                }
+            }
+
+            if (root.TryGetProperty("sheets", out var sEl) && sEl.ValueKind == JsonValueKind.Object) {
+                foreach (var prop in sEl.EnumerateObject()) {
+                    if (prop.Value.ValueKind != JsonValueKind.Object) continue;
+                    string? lbl = GetOptionalString(prop.Value, "label");
+                    string[]? intro = null;
+                    if (prop.Value.TryGetProperty("intro", out var iEl) && iEl.ValueKind == JsonValueKind.Array && iEl.GetArrayLength() is >= 1 and <= 3) {
+                        intro = [.. iEl.EnumerateArray().Select(static x => x.GetString() ?? "")];
+                    }
+                    ov.Sheets[prop.Name] = (lbl, intro);
+                }
+            }
+
+            TkLog.Instance.LogInformation("[Pinwick] Loaded live dialogue overrides from '{Path}'.", path);
+            return ov;
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogWarning(ex, "[Pinwick] Failed to parse '{Path}'; falling back to built-in dialogue.", path);
+            return null;
+        }
+    }
+
+    private static (TkChangelog Changelog, Dictionary<string, byte[]> Files) LoadStaticShell(
+        string? pinwickRootDir, ITkRom tkRom)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        // 1. Prefer live editable <TKMM>/pinwick/romfs/ folder (auto-cached by file mtime+size fingerprint)
+        if (!string.IsNullOrWhiteSpace(pinwickRootDir)) {
+            var romfsDir = Path.Combine(pinwickRootDir, "romfs");
+            if (Directory.Exists(romfsDir) && Directory.EnumerateFiles(romfsDir, "*", SearchOption.AllDirectories).Any()) {
+                try {
+                    return LoadExternalStaticShell(pinwickRootDir, romfsDir, tkRom);
+                }
+                catch (Exception ex) {
+                    TkLog.Instance.LogWarning(ex, "[Pinwick] Failed to build live pinwick/romfs shell; falling back to embedded shell.");
+                }
+            }
+        }
+
+        // 2. Fallback to embedded PinwickShell.zip
+        byte[]? shellTkclBytes = null;
+        var asm = Assembly.GetExecutingAssembly();
+        var resName = asm.GetManifestResourceNames()
+            .FirstOrDefault(static n => n.EndsWith("PinwickShell.zip", StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Embedded resource PinwickShell.zip not found in Tkmm.Core.");
+
+        using (var resStream = asm.GetManifestResourceStream(resName)!)
+        using (var zip = new ZipArchive(resStream, ZipArchiveMode.Read)) {
+            foreach (var entry in zip.Entries) {
+                if (string.IsNullOrEmpty(entry.Name)) continue;
+                using var es = entry.Open();
+                using var ms = new MemoryStream();
+                es.CopyTo(ms);
+                var norm = entry.FullName.Replace('\\', '/');
+                if (norm.Equals("changelog.tkcl", StringComparison.OrdinalIgnoreCase)) {
+                    shellTkclBytes = ms.ToArray();
+                }
+                else {
+                    files[norm] = ms.ToArray();
+                }
+            }
+        }
+
+        if (shellTkclBytes is null) {
+            throw new InvalidOperationException("PinwickShell.zip is missing changelog.tkcl.");
+        }
+
+        var memSource = new MemorySystemSource(files);
+        using var clMs = new MemoryStream(shellTkclBytes);
+        return (TkChangelogReader.Read(clMs, memSource), files);
+    }
+
+    private static (TkChangelog Changelog, Dictionary<string, byte[]> Files) LoadExternalStaticShell(
+        string pinwickRootDir, string romfsDir, ITkRom tkRom)
+    {
+        var romfsFiles = Directory.EnumerateFiles(romfsDir, "*", SearchOption.AllDirectories)
+            .OrderBy(static f => f, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var fpBuilder = new StringBuilder();
+        fpBuilder.Append("v=").Append(tkRom.GameVersion).Append('\n');
+        foreach (var f in romfsFiles) {
+            var fi = new FileInfo(f);
+            var rel = Path.GetRelativePath(pinwickRootDir, f).Replace('\\', '/');
+            fpBuilder.Append(rel).Append('|').Append(fi.Length).Append('|').Append(fi.LastWriteTimeUtc.Ticks).Append('\n');
+        }
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fpBuilder.ToString())));
+
+        var cacheDir = Path.Combine(Path.GetDirectoryName(pinwickRootDir) ?? pinwickRootDir, ".pinwick-shell-cache");
+        var fpFile = Path.Combine(cacheDir, "fingerprint.txt");
+        var tkclFile = Path.Combine(cacheDir, "changelog.tkcl");
+
+        bool cacheHit = File.Exists(fpFile)
+            && File.Exists(tkclFile)
+            && string.Equals(File.ReadAllText(fpFile).Trim(), fingerprint, StringComparison.Ordinal);
+
+        if (!cacheHit) {
+            TkLog.Instance.LogInformation("[Pinwick] Rebuilding Pinwick static shell from editable '{Dir}' ({Count} files)...", romfsDir, romfsFiles.Count);
+            if (Directory.Exists(cacheDir)) {
+                Directory.Delete(cacheDir, recursive: true);
+            }
+            Directory.CreateDirectory(cacheDir);
+
+            var modSource = new PinwickRomfsSource(pinwickRootDir, romfsFiles);
+            var writer = new FolderModWriter(cacheDir);
+            var builder = new TkChangelogBuilder(modSource, writer, tkRom, null);
+            var built = builder.Build();
+            using (var clOut = File.Create(tkclFile)) {
+                TkChangelogWriter.Write(clOut, built);
+            }
+            File.WriteAllText(fpFile, fingerprint);
+        }
+        else {
+            TkLog.Instance.LogInformation("[Pinwick] Using cached shell for editable '{Dir}'.", romfsDir);
+        }
+
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Directory.EnumerateFiles(cacheDir, "*", SearchOption.AllDirectories)) {
+            var rel = Path.GetRelativePath(cacheDir, f).Replace('\\', '/');
+            if (rel.Equals("changelog.tkcl", StringComparison.OrdinalIgnoreCase)
+                || rel.Equals("fingerprint.txt", StringComparison.OrdinalIgnoreCase)) {
+                continue;
+            }
+            files[rel] = File.ReadAllBytes(f);
+        }
+
+        var memSource = new MemorySystemSource(files);
+        using var clIn = File.OpenRead(tkclFile);
+        return (TkChangelogReader.Read(clIn, memSource), files);
+    }
+
+    private sealed class PinwickRomfsSource(string rootDir, List<string> romfsFiles) : TkModSourceBase<string>(rootDir)
+    {
+        protected override IEnumerable<string> Files => romfsFiles;
+        protected override Stream OpenRead(string file) => File.OpenRead(file);
+        protected override string GetFileName(string input) => input;
+    }
+
+    private static TkChangelog BuildPinwickChangelog(List<CompiledLead> leads, string[] locales, ITkRom tkRom, string? pinwickRootDir = null)
+    {
+        var dialogue = LoadDialogueOverrides(pinwickRootDir);
+        var (changelog, files) = LoadStaticShell(pinwickRootDir, tkRom);
+
+        // 1. Dynamic EventFlow: CC_HO_Deck.bfevfl (compressed with TOTK zs.zsdic = dict 1)
+        var sheets = GroupLeads(leads, dialogue);
+        var (deckFlowRaw, deckMsbtBytes) = BuildDeckFlowAndMsbt(leads, sheets, dialogue);
+        using (var compressedDeck = tkRom.Zstd.Compress(deckFlowRaw, zsDictionaryId: 1)) {
+            files["romfs/Event/EventFlow/CC_HO_Deck.bfevfl"] = compressedDeck.Span.ToArray();
+        }
+        changelog.ChangelogFiles.Add(new TkChangelogEntry(
+            "Event/EventFlow/CC_HO_Deck.bfevfl",
+            ChangelogEntryType.Copy,
+            TkFileAttributes.HasZsExtension,
+            zsDictionaryId: -1));
+
+        // 2. Dynamic Mals: start from static shell Mals (ActorMsg/Npc.msbt + Npc_CC_HO_Cartographer.msbt),
+        //    apply any live dialogue.json npc_name/greeting overrides, then add Deck + ChallengeMsg
+        var baseMalsRel = changelog.MalsFiles.FirstOrDefault() ?? "Mals/USen.Product.sarc";
+        var baseMalsKey = $"romfs/{baseMalsRel}";
+        var baseMalsSarc = files.TryGetValue(baseMalsKey, out var baseMalsBytes)
+            ? Sarc.FromBinary(baseMalsBytes)
+            : new Sarc();
+
+        if (dialogue is not null) {
+            if (!string.IsNullOrWhiteSpace(dialogue.NpcName)) {
+                var npcMsbt = baseMalsSarc.TryGetValue("ActorMsg/Npc.msbt", out var npcBytes)
+                    ? Msbt.FromBinary(npcBytes)
+                    : new Msbt();
+                npcMsbt["Npc_CC_HO_Cartographer_Name"] = new MsbtEntry { Text = dialogue.NpcName };
+                using var nms = new MemoryStream();
+                npcMsbt.WriteBinary(nms);
+                baseMalsSarc["ActorMsg/Npc.msbt"] = nms.ToArray();
+            }
+
+            if (dialogue.GreetingPlain.Count > 0 || dialogue.GreetingBoxes.Count > 0) {
+                var greetMsbt = baseMalsSarc.TryGetValue("EventFlowMsg/Npc_CC_HO_Cartographer.msbt", out var greetBytes)
+                    ? Msbt.FromBinary(greetBytes)
+                    : new Msbt();
+                foreach (var (k, v) in dialogue.GreetingPlain) {
+                    greetMsbt[k] = new MsbtEntry { Text = v };
+                }
+                foreach (var (k, lines) in dialogue.GreetingBoxes) {
+                    greetMsbt[k] = new MsbtEntry { Text = RenderBoxText(lines) };
+                }
+                using var gms = new MemoryStream();
+                greetMsbt.WriteBinary(gms);
+                baseMalsSarc["EventFlowMsg/Npc_CC_HO_Cartographer.msbt"] = gms.ToArray();
+            }
+        }
+
+        baseMalsSarc["EventFlowMsg/CC_HO_Deck.msbt"] = deckMsbtBytes;
+        var readyText = dialogue?.JournalReady ?? "Pinwick keeps his field notes by the map\nin the shelter under Lookout Landing.";
+        foreach (var lead in leads) {
+            var infoMsbt = new Msbt {
+                ["Name"] = new MsbtEntry { Text = lead.Title },
+                ["Ready"] = new MsbtEntry { Text = readyText },
+                ["Lead"] = new MsbtEntry { Text = lead.Journal },
+                ["Shelved"] = new MsbtEntry { Text = "Pinwick has drawn a line through this entry\nin his field notes." },
+            };
+            using var ims = new MemoryStream();
+            infoMsbt.WriteBinary(ims);
+            baseMalsSarc[$"ChallengeMsg/Info_{Cid(lead.Key)}.msbt"] = ims.ToArray();
+        }
+
+        using var malsOut = new MemoryStream();
+        baseMalsSarc.Write(malsOut);
+        var finalMalsBytes = malsOut.ToArray();
+
+        foreach (var oldMals in changelog.MalsFiles) {
+            files.Remove($"romfs/{oldMals}");
+        }
+        changelog.MalsFiles.Clear();
+        foreach (var loc in locales.Distinct(StringComparer.Ordinal)) {
+            var malsRel = $"Mals/{loc}.Product.sarc";
+            files[$"romfs/{malsRel}"] = finalMalsBytes;
+            changelog.MalsFiles.Add(malsRel);
+        }
+
+        // 3. Dynamic Challenge RSDB delta
+        files["romfs/RSDB/Challenge.Product.rstbl.byml"] = BuildChallengeChangelogByml(leads);
+        changelog.ChangelogFiles.Add(new TkChangelogEntry(
+            "RSDB/Challenge.Product.rstbl.byml",
+            ChangelogEntryType.Changelog,
+            TkFileAttributes.HasZsExtension | TkFileAttributes.IsProductFile,
+            zsDictionaryId: 1));
+
+        // 4. Dynamic GameDataList delta
+        files["romfs/GameData/GameDataList.Product.byml"] = BuildGameDataChangelogByml(leads);
+        changelog.ChangelogFiles.Add(new TkChangelogEntry(
+            "GameData/GameDataList.Product.byml",
+            ChangelogEntryType.Changelog,
+            TkFileAttributes.HasZsExtension | TkFileAttributes.IsProductFile,
+            zsDictionaryId: 1));
+
+        // 5. Auto-splice silent Pinwick lead rollback (ChallengeStep="Ready") into each enabled quest mod's
+        //    EventFlows right after EventTriggerProgressChallengeStep / EventExecuteProgressChallengeStep
+        //    for that mod's challenge_id, so Pinwick's lead disappears from the Adventure Log the moment the
+        //    real quest starts (zero Resident Actors, zero Completed log clutter).
+        SpliceQuestStartRollbacks(leads, files, changelog, tkRom);
+
+        return changelog;
+    }
+
+    private static void SpliceQuestStartRollbacks(
+        List<CompiledLead> leads,
+        Dictionary<string, byte[]> outFiles,
+        TkChangelog outChangelog,
+        ITkRom tkRom)
+    {
+        var splicedCanonicals = new Dictionary<string, (BfevFile File, int DictId, TkChangelogEntry OrigEntry)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var lead in leads) {
+            if (string.IsNullOrEmpty(lead.ChallengeId) || lead.SourceChangelogs.Count == 0) {
+                continue;
+            }
+
+            foreach (var srcCl in lead.SourceChangelogs) {
+                if (srcCl.Source is null) continue;
+                foreach (var entry in srcCl.ChangelogFiles) {
+                    if (entry.Type == ChangelogEntryType.Placeholder) continue;
+                    if (!entry.Canonical.StartsWith("Event/EventFlow/", StringComparison.OrdinalIgnoreCase)
+                        || !entry.Canonical.EndsWith(".bfevfl", StringComparison.OrdinalIgnoreCase)) {
+                        continue;
+                    }
+                    if (entry.Canonical.Equals("Event/EventFlow/CC_HO_Deck.bfevfl", StringComparison.OrdinalIgnoreCase)
+                        || entry.Canonical.Equals("Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl", StringComparison.OrdinalIgnoreCase)) {
+                        continue;
+                    }
+
+                    try {
+                        BfevFile bfev;
+                        int dictId;
+                        TkChangelogEntry origEntry;
+
+                        if (splicedCanonicals.TryGetValue(entry.Canonical, out var existing)) {
+                            bfev = existing.File;
+                            dictId = existing.DictId;
+                            origEntry = existing.OrigEntry;
+                        }
+                        else {
+                            byte[]? rawEntryBytes = ReadEntryBytes(srcCl, entry);
+                            if (rawEntryBytes is null || rawEntryBytes.Length == 0) continue;
+
+                            byte[] decompressed;
+                            if (TkZstd.IsCompressed(rawEntryBytes)) {
+                                decompressed = tkRom.Zstd.Decompress(rawEntryBytes, out dictId);
+                                if (dictId <= 0) dictId = 1;
+                            }
+                            else {
+                                decompressed = rawEntryBytes;
+                                dictId = 1;
+                            }
+
+                            // Fast pre-check before full BfevLibrary parse
+                            if (!ContainsAscii(decompressed, lead.ChallengeId)) {
+                                continue;
+                            }
+
+                            bfev = BfevFile.FromBinary(decompressed);
+                            origEntry = entry;
+                        }
+
+                        if (TrySpliceLeadRollback(bfev, lead.Key, lead.ChallengeId) > 0) {
+                            splicedCanonicals[entry.Canonical] = (bfev, dictId, origEntry);
+                        }
+                    }
+                    catch (Exception ex) {
+                        TkLog.Instance.LogWarning(
+                            ex,
+                            "[Pinwick] Could not splice auto-clear rollback into '{Canonical}' for lead '{Lead}'; skipping splice.",
+                            entry.Canonical, lead.Key);
+                    }
+                }
+            }
+        }
+
+        foreach (var (canonical, (bfev, dictId, origEntry)) in splicedCanonicals) {
+            byte[] bin = bfev.ToBinary();
+            using var compressed = tkRom.Zstd.Compress(bin, zsDictionaryId: dictId);
+            outFiles[$"romfs/{canonical}"] = compressed.Span.ToArray();
+            outChangelog.ChangelogFiles.Add(new TkChangelogEntry(
+                canonical,
+                ChangelogEntryType.Copy,
+                origEntry.Attributes | TkFileAttributes.HasZsExtension,
+                zsDictionaryId: -1));
+        }
+
+        if (splicedCanonicals.Count > 0) {
+            TkLog.Instance.LogInformation(
+                "[Pinwick] Spliced silent Adventure Log auto-clear into {Count} quest EventFlow(s).",
+                splicedCanonicals.Count);
+        }
+    }
+
+    private static byte[]? ReadEntryBytes(TkChangelog cl, TkChangelogEntry entry)
+    {
+        if (cl.Source is null) return null;
+        IEnumerable<string> paths = entry.Versions.Count == 0
+            ? [$"romfs/{entry.Canonical}"]
+            : entry.Versions.OrderByDescending(static v => v).Select(v => $"romfs/{entry.Canonical}{v}");
+
+        foreach (var p in paths) {
+            if (!cl.Source.Exists(p)) continue;
+            using var s = cl.Source.OpenRead(p);
+            using var ms = new MemoryStream();
+            s.CopyTo(ms);
+            return ms.ToArray();
+        }
+        return null;
+    }
+
+    private static bool ContainsAscii(byte[] haystack, string needle)
+    {
+        var needleBytes = Encoding.ASCII.GetBytes(needle);
+        return haystack.AsSpan().IndexOf(needleBytes) >= 0;
+    }
+
+    private static int TrySpliceLeadRollback(BfevFile bfev, string leadKey, string challengeId)
+    {
+        var fc = bfev.Flowchart;
+        if (fc is null) return 0;
+
+        int originalCount = fc.Events.Count;
+        int spliced = 0;
+
+        for (int i = 0; i < originalCount; i++) {
+            if (fc.Events[i] is not ActionEvent actEv) continue;
+            if (actEv.ActorIndex < 0 || actEv.ActorIndex >= fc.Actors.Count) continue;
+            var actor = fc.Actors[actEv.ActorIndex];
+            if (!actor.Name.Equals("ChallengeSystemActor", StringComparison.Ordinal)) continue;
+            if (actEv.ActorActionIndex < 0 || actEv.ActorActionIndex >= actor.Actions.Count) continue;
+            var actionName = actor.Actions[actEv.ActorActionIndex];
+            if (!actionName.Equals("EventTriggerProgressChallengeStep", StringComparison.Ordinal)
+                && !actionName.Equals("EventExecuteProgressChallengeStep", StringComparison.Ordinal)) {
+                continue;
+            }
+
+            if (actEv.Parameters is null
+                || !actEv.Parameters.TryGetValue("ChallengeName", out var chItem)
+                || !string.Equals(chItem.String, challengeId, StringComparison.Ordinal)) {
+                continue;
+            }
+
+            int rbIdx = actor.Actions.IndexOf("EventTriggerRollbackChallengeStep");
+            if (rbIdx < 0) {
+                rbIdx = actor.Actions.Count;
+                actor.Actions.Add("EventTriggerRollbackChallengeStep");
+            }
+
+            var rbParams = new Container();
+            rbParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
+            rbParams["ChallengeStep"] = new ContainerItem { String = "Ready" };
+            rbParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = true };
+            rbParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
+
+            short newIdx = (short)fc.Events.Count;
+            var rbEv = new ActionEvent($"CC_HO_Clear_{leadKey}_{spliced}") {
+                ActorIndex = actEv.ActorIndex,
+                ActorActionIndex = (short)rbIdx,
+                Parameters = rbParams,
+                NextEventIndex = actEv.NextEventIndex
+            };
+            fc.Events.Add(rbEv);
+            actEv.NextEventIndex = newIdx;
+            spliced++;
+        }
+
+        return spliced;
+    }
+
+    public static uint MurmurHash3_32(string text, uint seed = 0)
+    {
+        var data = Encoding.UTF8.GetBytes(text);
+        const uint c1 = 0xcc9e2d51;
+        const uint c2 = 0x1b873593;
+        int len = data.Length;
+        int nblocks = len / 4;
+        uint h1 = seed;
+
+        for (int i = 0; i < nblocks; i++) {
+            int offset = i * 4;
+            uint k1 = (uint)(data[offset] | (data[offset + 1] << 8) | (data[offset + 2] << 16) | (data[offset + 3] << 24));
+            k1 *= c1;
+            k1 = (k1 << 15) | (k1 >> 17);
+            k1 *= c2;
+            h1 ^= k1;
+            h1 = (h1 << 13) | (h1 >> 19);
+            h1 = h1 * 5 + 0xe6546b64;
+        }
+
+        uint tail = 0;
+        int rem = len & 3;
+        int tailStart = nblocks * 4;
+        if (rem >= 3) tail ^= (uint)data[tailStart + 2] << 16;
+        if (rem >= 2) tail ^= (uint)data[tailStart + 1] << 8;
+        if (rem >= 1) {
+            tail ^= data[tailStart];
+            tail *= c1;
+            tail = (tail << 15) | (tail >> 17);
+            tail *= c2;
+            h1 ^= tail;
+        }
+
+        h1 ^= (uint)len;
+        h1 ^= h1 >> 16;
+        h1 *= 0x85ebca6b;
+        h1 ^= h1 >> 13;
+        h1 *= 0xc2b2ae35;
+        h1 ^= h1 >> 16;
+        return h1;
+    }
+
+    private sealed class MemorySystemSource(Dictionary<string, byte[]> files) : ITkSystemSource
+    {
+        private static string Normalize(string path) => path.Replace('\\', '/').TrimStart('/');
+
+        public Stream OpenRead(string path)
+        {
+            var key = Normalize(path);
+            if (!files.TryGetValue(key, out var data)) {
+                throw new FileNotFoundException($"Pinwick in-memory file not found: '{key}'");
+            }
+            return new MemoryStream(data, writable: false);
+        }
+
+        public bool Exists(string path) => files.ContainsKey(Normalize(path));
+
+        public ITkSystemSource GetRelative(string _) => this;
+    }
+}

@@ -127,7 +127,7 @@ public static class TKMM
 
             var startTime = Stopwatch.GetTimestamp();
 
-            await merger.MergeAsync(GetMergeTargets(profile), ct).ConfigureAwait(false);
+            await merger.MergeAsync(GetMergeTargets(profile, tkRom, locales), ct).ConfigureAwait(false);
             await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
 
             var delta = Stopwatch.GetElapsedTime(startTime);
@@ -245,7 +245,7 @@ public static class TKMM
             .Any(static file => Path.GetFileName(file).Equals(flagFileName, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static IEnumerable<TkChangelog> GetMergeTargets(TkProfile? profile = null)
+    private static IEnumerable<TkChangelog> GetMergeTargets(TkProfile? profile = null, ITkRom? tkRom = null, string[]? locales = null)
     {
         profile ??= ModManager.GetCurrentProfile();
         var optimizerId = TkOptimizerService.GetStaticId();
@@ -256,6 +256,17 @@ public static class TKMM
         if (ModsEnabledMalsProvider.CreateDefaultMalsChangelog(Config.Shared.GameLanguage) is { } defaultMalsChangelog)
         {
             targets = targets.Prepend(defaultMalsChangelog);
+        }
+
+        if (tkRom is not null && Config.Shared.EnablePinwick)
+        {
+            var pinwickRootDir = Path.Combine(BaseDirectory, "pinwick");
+            var legacySidecarFolder = Path.Combine(BaseDirectory, "pinwick-sidecars");
+            var targetLocales = locales ?? [Config.Shared.GameLanguage];
+            if (PinwickMergeProvider.CreatePinwickChangelog(profile, ModManager.ModsFolderPath, targetLocales, tkRom, legacySidecarFolder, pinwickRootDir) is { } pinwickChangelog)
+            {
+                targets = targets.Append(pinwickChangelog);
+            }
         }
         
         return targets;

@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "BMA",
+  "kind": "quest",
+  "tags": [
+    "msq",
+    "tabantha",
+    "blood-moon"
+  ],
+  "pins": [
+    [
+      -2472.8,
+      285.6,
+      -1169.8
+    ]
+  ],
+  "lead_title": "Altar East of Runakit",
+  "label": "Altar of the red moon",
+  "note": [
+    "{Thinking:Think_00}East of Runakit Shrine in Tabantha",
+    "sits an odd stone altar and two",
+    "tablets. Folk say the moon answers it."
+  ],
+  "crumb": [
+    "{Thinking:Think_00}On the ridge east of Runakit Shrine",
+    "in Tabantha: a strange handprint altar",
+    "and two tablets tied to the Blood Moon."
+  ],
+  "journal": "East of Runakit Shrine in Tabantha stand a\nstrange handprint altar and two field\ntablets rumored to wake a Blood Moon.",
+  "challenge_id": "CC_MSQBM_RewrittenThreshold",
+  "match_mod": "MSQ Blood Moon Altar"
+}

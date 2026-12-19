@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "CTY",
+  "kind": "sandbox",
+  "tags": [
+    "gerudo",
+    "sandbox",
+    "zonai"
+  ],
+  "pins": [
+    [
+      -3196.5,
+      136.9,
+      2408.4
+    ]
+  ],
+  "lead_title": "Gerudo Tinkerer's Rig",
+  "label": "Fan and floating stone",
+  "note": [
+    "{Pleasure_Face:TalkPositive_01}Some tinkerer left an updraft fan",
+    "in the Gerudo sands, and just east by",
+    "four torches, a stone that eases weight."
+  ],
+  "crumb": [
+    "{Pleasure_Face:TalkPositive_01}Out in the Gerudo sands: a tinkerer's",
+    "updraft fan and a crystal by four",
+    "torches that makes heavy loads float."
+  ],
+  "journal": "Out in the Gerudo sands, a tinkerer left an\nupdraft fan rig and, thirty paces east by\nfour torches, a crystal that weakens weight.",
+  "match_mod": "Curiosity Toy - Temporal Counterweight"
+}
