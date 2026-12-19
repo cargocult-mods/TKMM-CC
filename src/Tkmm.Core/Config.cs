@@ -151,6 +151,13 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Application")]
     private bool _showModVersionInList;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_CheckLocalModUpdatesOnStartup",
+        Description = "Config_CheckLocalModUpdatesOnStartupDescription",
+        Group = "ConfigSection_Application")]
+    private bool _checkLocalModUpdatesOnStartup = true;
+
 #if SWITCH
     // ReSharper disable once MemberCanBeMadeStatic.Global
     [JsonIgnore]
