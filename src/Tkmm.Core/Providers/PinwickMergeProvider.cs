@@ -25,7 +25,7 @@ namespace Tkmm.Core.Providers;
 public static partial class PinwickMergeProvider
 {
     private const int SchemaVersion = 1;
-    private const int SortBase = 4000;
+    private const int SortBase = 7950;
     private const int AutoCollapseMax = 4;
     private const int ChoiceMax = 24;
     private const int LineMax = 40;
@@ -1935,103 +1935,22 @@ public static partial class PinwickMergeProvider
                 rbIdx = actor.Actions.Count;
                 actor.Actions.Add("EventTriggerRollbackChallengeStep");
             }
-            int progIdx = actor.Actions.IndexOf("EventTriggerProgressChallengeStep");
-            if (progIdx < 0) {
-                progIdx = actor.Actions.Count;
-                actor.Actions.Add("EventTriggerProgressChallengeStep");
-            }
 
-            // Ensure GameDataActor (QueryBool + SetBool) and EventSystemActor (EventWait) exist in flowchart
-            int gdActorIdx = fc.Actors.FindIndex(a => a.Name.Equals("GameDataActor", StringComparison.Ordinal));
-            if (gdActorIdx < 0) {
-                gdActorIdx = fc.Actors.Count;
-                fc.Actors.Add(MakeActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool"]));
-            }
-            var gdActor = fc.Actors[gdActorIdx];
-            int gdSetIdx = gdActor.Actions.IndexOf("EventTriggerSetGameDataBool");
-            if (gdSetIdx < 0) { gdSetIdx = gdActor.Actions.Count; gdActor.Actions.Add("EventTriggerSetGameDataBool"); }
-            int gdQryIdx = gdActor.Queries.IndexOf("EventQueryIsGameDataBool");
-            if (gdQryIdx < 0) { gdQryIdx = gdActor.Queries.Count; gdActor.Queries.Add("EventQueryIsGameDataBool"); }
-
-            int esActorIdx = fc.Actors.FindIndex(a => a.Name.Equals("EventSystemActor", StringComparison.Ordinal));
-            if (esActorIdx < 0) {
-                esActorIdx = fc.Actors.Count;
-                fc.Actors.Add(MakeActor("EventSystemActor", ["EventWait"], []));
-            }
-            var esActor = fc.Actors[esActorIdx];
-            int esWaitIdx = esActor.Actions.IndexOf("EventWait");
-            if (esWaitIdx < 0) { esWaitIdx = esActor.Actions.Count; esActor.Actions.Add("EventWait"); }
-
-            short origNext = actEv.NextEventIndex;
-
-            // 1. Silent rollback to Ready (removes Pinwick lead from Adventure Log with zero Completed clutter)
             var rbParams = new Container();
             rbParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
             rbParams["ChallengeStep"] = new ContainerItem { String = "Ready" };
             rbParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = true };
             rbParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
-            short rbEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_Clear_{leadKey}_{spliced}") {
+
+            short newIdx = (short)fc.Events.Count;
+            var rbEv = new ActionEvent($"CC_HO_Clear_{leadKey}_{spliced}") {
                 ActorIndex = actEv.ActorIndex,
                 ActorActionIndex = (short)rbIdx,
                 Parameters = rbParams,
-                NextEventIndex = origNext
-            });
-
-            // 2. Unset Marked flag -> silent rollback
-            var unsetParams = new Container();
-            unsetParams["GameDataName"] = new ContainerItem { String = MarkedFlag(leadKey) };
-            unsetParams["Index"] = new ContainerItem { Int = -1 };
-            unsetParams["Value"] = new ContainerItem { Bool = false };
-            short unsetEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_Unmark_{leadKey}_{spliced}") {
-                ActorIndex = (short)gdActorIdx,
-                ActorActionIndex = (short)gdSetIdx,
-                Parameters = unsetParams,
-                NextEventIndex = rbEvIdx
-            });
-
-            // 3. Brief 60-frame wait (2.0 s @ 30fps) so the "Complete" banner displays cleanly before silent rollback
-            var waitParams = new Container();
-            waitParams["Frames"] = new ContainerItem { Int = 60 };
-            waitParams["IsWaitEnd"] = new ContainerItem { Bool = true };
-            short waitEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_BannerWait_{leadKey}_{spliced}") {
-                ActorIndex = (short)esActorIdx,
-                ActorActionIndex = (short)esWaitIdx,
-                Parameters = waitParams,
-                NextEventIndex = unsetEvIdx
-            });
-
-            // 4. Fire brief "Lead Complete" banner (native Challenge Complete UI toast) right before silent rollback
-            var compParams = new Container();
-            compParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
-            compParams["StepName"] = new ContainerItem { String = "Complete" };
-            compParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = false };
-            compParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
-            short compEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_CompleteBanner_{leadKey}_{spliced}") {
-                ActorIndex = actEv.ActorIndex,
-                ActorActionIndex = (short)progIdx,
-                Parameters = compParams,
-                NextEventIndex = waitEvIdx
-            });
-
-            // 5. Gate banner on MarkedFlag == True so players who discovered the quest without Pinwick don't get a stray banner
-            var qryParams = new Container();
-            qryParams["GameDataName"] = new ContainerItem { String = MarkedFlag(leadKey) };
-            qryParams["Index"] = new ContainerItem { Int = -1 };
-            short qryEvIdx = (short)fc.Events.Count;
-            var swEv = new SwitchEvent($"CC_HO_WasMarked_{leadKey}_{spliced}") {
-                ActorIndex = (short)gdActorIdx,
-                ActorQueryIndex = (short)gdQryIdx,
-                Parameters = qryParams
+                NextEventIndex = actEv.NextEventIndex
             };
-            swEv.SwitchCases[0] = compEvIdx;  // True -> show brief Complete banner -> wait -> unmark -> silent rollback
-            swEv.SwitchCases[1] = rbEvIdx;    // False -> silent rollback only
-            fc.Events.Add(swEv);
-
-            actEv.NextEventIndex = qryEvIdx;
+            fc.Events.Add(rbEv);
+            actEv.NextEventIndex = newIdx;
             spliced++;
         }
 
