@@ -160,12 +160,42 @@ public static class AppUpdater
         }
 
         ZipArchive archive = new(stream, ZipArchiveMode.Read);
-        foreach (var entry in archive.Entries) {
-            var target = Path.Combine(AppContext.BaseDirectory, entry.FullName);
-            if (File.Exists(target)) File.Move(target, $"{target}.moldy");
+        List<(string Target, string Moldy)> moved = [];
+
+        try {
+            foreach (var entry in archive.Entries) {
+                if (string.IsNullOrEmpty(entry.Name)) {
+                    continue;
+                }
+
+                var target = Path.Combine(AppContext.BaseDirectory, entry.FullName);
+                if (!File.Exists(target)) {
+                    continue;
+                }
+
+                var moldy = $"{target}.moldy";
+                File.Move(target, moldy, overwrite: true);
+                moved.Add((target, moldy));
+            }
+
+            await archive.ExtractToDirectoryAsync(AppContext.BaseDirectory, overwriteFiles: true, ct);
+        }
+        catch {
+            for (var i = moved.Count - 1; i >= 0; i--) {
+                var (target, moldy) = moved[i];
+                try {
+                    if (File.Exists(moldy)) {
+                        File.Move(moldy, target, overwrite: true);
+                    }
+                }
+                catch {
+                    // Best-effort rollback
+                }
+            }
+
+            throw;
         }
 
-        await archive.ExtractToDirectoryAsync(AppContext.BaseDirectory, ct);
         Restart();
     }
 
@@ -262,22 +292,41 @@ public static class AppUpdater
             ? Path.GetDirectoryName(targetPath)
             : AppContext.BaseDirectory;
 
-        if (string.IsNullOrEmpty(cleanupDirectory)) {
+        if (string.IsNullOrEmpty(cleanupDirectory) || !Directory.Exists(cleanupDirectory)) {
             return;
         }
 
-        foreach (var oldEntry in Directory.GetFileSystemEntries(cleanupDirectory, "*.moldy")) {
-        Retry:
+        List<string> staleEntries = [..Directory.GetFileSystemEntries(cleanupDirectory, "*.moldy")];
+        foreach (var subDir in Directory.EnumerateDirectories(cleanupDirectory)) {
+            var dirName = Path.GetFileName(subDir);
+            if (dirName.Equals(".data2", StringComparison.OrdinalIgnoreCase)
+                || dirName.Equals("Logs", StringComparison.OrdinalIgnoreCase)) {
+                continue;
+            }
+
             try {
-                if (Directory.Exists(oldEntry)) {
-                    Directory.Delete(oldEntry, recursive: true);
-                }
-                else {
-                    File.Delete(oldEntry);
-                }
+                staleEntries.AddRange(Directory.EnumerateFiles(subDir, "*.moldy", SearchOption.AllDirectories));
             }
             catch {
-                goto Retry;
+                // Ignore inaccessible subdirectories
+            }
+        }
+
+        foreach (var oldEntry in staleEntries) {
+            for (var attempt = 0; attempt < 10; attempt++) {
+                try {
+                    if (Directory.Exists(oldEntry)) {
+                        Directory.Delete(oldEntry, recursive: true);
+                    }
+                    else if (File.Exists(oldEntry)) {
+                        File.Delete(oldEntry);
+                    }
+
+                    break;
+                }
+                catch {
+                    Thread.Sleep(50);
+                }
             }
         }
 #endif
