@@ -1,0 +1,3 @@
+# Never commit local Nintendo RomFS overrides or build caches to the public repo
+romfs/
+.pinwick-shell-cache/

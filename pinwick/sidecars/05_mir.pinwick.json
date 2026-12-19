@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "id": "MIR",
+  "kind": "exploration",
+  "tags": [
+    "timelines",
+    "hyrule-field",
+    "towers"
+  ],
+  "pins": [
+    [
+      -788.6,
+      150.0,
+      442.0
+    ],
+    [
+      -546.0,
+      188.2,
+      1696.1
+    ]
+  ],
+  "lead_title": "Phantom Blue Towers",
+  "label": "Ghost towers afar",
+  "note": [
+    "{Thinking:Think}Scouts sketched tall blue towers on",
+    "two ridges in Hyrule Field, yet",
+    "nothing stands there up close."
+  ],
+  "crumb": [
+    "{Thinking:Think}Two ridges across Hyrule Field.",
+    "Travelers spot tall blue towers from",
+    "afar that dissolve as you walk up."
+  ],
+  "journal": "Scouts sketched tall blue towers along two\nridges in Hyrule Field, yet every tower\ndissolves the moment anyone gets close.",
+  "match_mod": "Timelines - Mirage Sheikah Towers"
+}

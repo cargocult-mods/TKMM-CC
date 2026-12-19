@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "id": "HUB",
+  "kind": "quest",
+  "tags": [
+    "tdoh",
+    "depths",
+    "central-mine"
+  ],
+  "pins": [
+    [
+      -739.0,
+      -418.9,
+      1861.0
+    ]
+  ],
+  "lead_title": "Firelight in Central Mine",
+  "label": "Lights in the mine",
+  "note": [
+    "{Normal:Notice}Two miners sketched the Central Mine.",
+    "Only the one in a gloom hood saw blue",
+    "firelight and heard voices by a hearth."
+  ],
+  "crumb": [
+    "{Normal:Notice}Great Abandoned Central Mine. Only a",
+    "miner in a gloom hood saw blue",
+    "firelight and voices round a hearth."
+  ],
+  "journal": "Two miners sketched the Great Abandoned\nCentral Mine. Only the one wearing a hood\nagainst gloom saw blue firelight and heard\nvoices gathering by the hearth.",
+  "challenge_id": "CC_TDOHGT_PlazaThatRemembered",
+  "match_mod": "TDOH Great Central Mine Ghost Town Hub"
+}

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "id": "POE",
+  "kind": "exploration",
+  "tags": [
+    "depths",
+    "poes",
+    "bargainer"
+  ],
+  "pins": [
+    [
+      -1064.4,
+      -193.7,
+      -2683.7
+    ]
+  ],
+  "lead_title": "Poes on the Cliff Statue",
+  "label": "Poes climbing the statue",
+  "note": [
+    "{Thinking:Think_00}Near Yisuayam Lightroot, blue Poe",
+    "flames have been scurrying up the",
+    "Cliff Bargainer like wall lizards."
+  ],
+  "crumb": [
+    "{Thinking:Think_00}By Yisuayam Lightroot in the Depths:",
+    "a miner saw lively blue Poes climbing",
+    "right up the Cliff Bargainer statue."
+  ],
+  "journal": "Lively blue Poe flames have been seen\nclimbing up the Cliff Bargainer statue\nnear Yisuayam Lightroot in the Depths.",
+  "match_mod": "Test - Bargainer Cleanse Climbing Poe Spirit"
+}

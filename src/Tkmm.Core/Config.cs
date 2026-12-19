@@ -220,6 +220,13 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Merging")]
     private bool _mergeAllMalsLocales;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_EnablePinwick",
+        Description = "Config_EnablePinwickDescription",
+        Group = "ConfigSection_Merging")]
+    private bool _enablePinwick = true;
+
 #if !SWITCH
     [ObservableProperty]
     [property: Config(
