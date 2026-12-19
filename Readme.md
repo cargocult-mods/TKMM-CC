@@ -1,3 +1,15 @@
+> **Unofficial Fork (TKMM-CC):** This repository is [CargoCult Mods](https://github.com/cargocult-mods)'s floating patch stack maintained on top of upstream [TKMM-Team/TKMM](https://github.com/TKMM-Team/TKMM).
+> - **`master`** stays an untouched mirror of upstream TKMM.
+> - **`tkmm-cc`** (default branch) replays each TKMM-CC addition as its own cleanly segregated commit on top of upstream so differences are transparent and features can be offered upstream as clean PRs.
+> - **Support:** Please report TKMM-CC bugs on the [TKMM-CC Issue Tracker](https://github.com/cargocult-mods/TKMM-CC/issues), **not** in the official TKMM Discord or upstream repo.
+> - **Self-updates:** `AppUpdater` points to `cargocult-mods/TKMM-CC` releases so TKMM-CC never accidentally overwrites itself with stock upstream builds.
+>
+> ### Segregated Patches in TKMM-CC
+> 1. **Fork Identity & Safety (`branding`):** Identifies the app as `TKMM-CC` (window title, bottom status bar, About page), repoints self-updates to this fork, and adapts GitHub Releases.
+> 2. **Auto-Pinwick Merge Provider (`feature/pinwick`):** Automatically compiles Pinwick's Lookout Landing map-lead NPC for whichever mods are enabled on Merge, using a live-editable `pinwick/` folder (`dialogue.json`, `sidecars/*.json`, optional `romfs/` override) beside `Tkmm.exe` and optional `extras/pinwick.json` inside mod ZIPs. Toggleable under Settings (`EnablePinwick`).
+
+***
+
 <div align="center">
   <img src="https://github.com/TKMM-Team/.github/blob/main/resources/Icon-Transparent-1024.png" width="300vh">
   <h1>Tears of the Kingdom Mod Manager</h1>
