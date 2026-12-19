@@ -81,7 +81,7 @@ public static class AppUpdater
         }
 
         var result = await MessageDialog.Show(
-            TkLocale.System_Popup_UpdateAvailable,
+            Locale[TkLocale.System_Popup_UpdateAvailable, App.Version, release.TagName],
             TkLocale.System_Popup_UpdateAvailable_Title, MessageDialogButtons.YesNo);
 
         if (result is not MessageDialogResult.Yes) {
