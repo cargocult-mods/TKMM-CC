@@ -21,9 +21,13 @@ An unofficial fork of [Tears of the Kingdom Mod Manager (TKMM)](https://github.c
 - Repoints `AppUpdater` to `cargocult-mods/TKMM-CC` releases.
 - Adapts GitHub Actions releases so Windows, Linux, and macOS builds bundle the editable `pinwick/` folder automatically.
 
-### 2. Auto-Pinwick (`feature/pinwick`)
-**What is Pinwick?**
-Pinwick is an in-universe Hyrule field cartographer stationed at the Lookout Landing Emergency Shelter map board (opposite the regional researcher). Instead of cluttering your Adventure Log with spoilers or forcing you to read mod guides outside the game, Pinwick trades grounded traveler rumors and pins map leads for whichever custom quests, landmarks, or test benches you actually have enabled.
+### 2. Pinwick: Dynamic mod clue NPC (`feature/pinwick`)
+Pinwick is an in-universe Hyrule field cartographer stationed at the Lookout Landing Emergency Shelter map board. He can give you Leads: mini quests that are **automatically generated** from compatible mods. 
+Leads are usually a map pin guiding you to they key location to get started with the mod's content, and for best effect, a little spoiler-free clue and description for the Adventure Log.
+
+His eventflow is automatically and dynamically generated during the merge based on `pinwick.json` files alongside each mod. They are easily-written files defining the lead's details and text.
+This means his offered leads only reflect the mods you have installed and no more.
+We also inject an event into any relevant quest to clear off the Lead once the mod's quest has been commenced.
 
 **What TKMM-CC automates on Merge:**
 - **Zero manual Pinwick ZIP juggling:** Whenever you toggle mods on or off and click **Merge**, TKMM-CC scans your enabled profile and compiles Pinwick automatically for that exact mod stack (toggleable under Settings via `EnablePinwick`, and automatically skipped if you enable a manual Pinwick mod).
