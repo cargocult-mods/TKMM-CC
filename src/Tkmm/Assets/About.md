@@ -1,10 +1,12 @@
-## TotK Mod Manager (TKMM)
+## TKMM-CC (cargocult fork of TotK Mod Manager)
 
-Version `@@version@@` - [Official Website](https://tkmm.org/)
+Version `@@version@@` - [TKMM-CC on GitHub](https://github.com/cargocult-mods/TKMM-CC) - [Upstream TKMM](https://tkmm.org/)
+
+> **Unofficial Fork Notice:** TKMM-CC is a floating patch stack maintained by [cargocult](https://github.com/cargocult-mods) on top of upstream TKMM. Please report TKMM-CC bugs or questions on the [TKMM-CC Issue Tracker](https://github.com/cargocult-mods/TKMM-CC/issues), not in the official TKMM Discord or upstream repository.
 
 ***
 
-**Written by the TKMM Team**:
+**Upstream TKMM Written by the TKMM Team**:
 
 - **[Arch Leaders](https://github.com/ArchLeaders)**: Lead Developer
 - **[Lord Bubbles](https://github.com/LordBubblesDev)**: Developer & [TKMM-NX](https://github.com/TKMM-Team/TKMM-NX) Maintainer

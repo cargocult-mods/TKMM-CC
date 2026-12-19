@@ -22,7 +22,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: TotK Mod Manager - ${{ github.ref_name }}
+          name: TKMM-CC - ${{ github.ref_name }}
 
   publish:
     needs: release
@@ -81,6 +81,9 @@ jobs:
             --version-suffix ${{ needs.release.outputs.version }} \
             -p:Version=${{ needs.release.outputs.version }} \
             -p:DebugType=embedded
+          if [ -d pinwick ]; then
+            cp -r pinwick "Tkmm-${{ matrix.runtime }}/pinwick"
+          fi
 
       - name: Archive Build
         if: matrix.kind == 'zip'

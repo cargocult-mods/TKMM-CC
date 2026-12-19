@@ -54,9 +54,9 @@ public class App : Application
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
         .InformationalVersion.Split('+')[0] ?? Locale[TkLocale.UndefinedVersion];
 
-    public static string Title => "TotK Mod Manager";
+    public static string Title => "TotK Mod Manager (cargocult)";
 
-    public static string ShortTitle { get; } = $"TKMM v{Version}";
+    public static string ShortTitle { get; } = $"TKMM-CC v{Version}";
 
     public static IMenuFactory MenuFactory { get; private set; } = null!;
 
