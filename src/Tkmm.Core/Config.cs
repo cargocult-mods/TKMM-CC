@@ -144,6 +144,13 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Application")]
     private bool _autoSaveSettings = true;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_ShowModVersionInList",
+        Description = "Config_ShowModVersionInListDescription",
+        Group = "ConfigSection_Application")]
+    private bool _showModVersionInList;
+
 #if SWITCH
     // ReSharper disable once MemberCanBeMadeStatic.Global
     [JsonIgnore]
