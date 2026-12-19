@@ -39,16 +39,32 @@ We also inject an event into any relevant quest to clear off the Lead once the m
   - `pinwick/romfs/` (optional, gitignored) lets you drop unpacked TOTK files to customize Pinwick's appearance, placement, or greeting EventFlow; otherwise TKMM-CC uses its built-in 23 KB diff shell.
 - **For mod authors (`extras/pinwick.json`):** Drop a `pinwick.json` inside `extras/` right beside `romfs/` in your mod ZIP containing intrinsic metadata (`id`, `kind`, `pins`, `label`, `note`, `crumb`, `journal`, optional `challenge_id` / `lead_title` / `pin_source: "challenge"`). TKMM-CC preserves `extras/pinwick.json` on import and compiles it automatically.
 
+### 3. Resizable Mod List (`feature/resizable-mod-list`)
+- Replaces the fixed 33% mod-list column divider on the Home page with a draggable vertical splitter (`GridSplitter`) so long mod names aren't clipped.
+- Persists your preferred left/right panel proportions in `HomePageLayout.json` (with a wider default ratio of `1 : 0.75`).
+- Available as a standalone upstream-ready branch: [`feature/resizable-mod-list`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/resizable-mod-list).
+
+### 4. Mod List Version Display (`feature/mod-list-version-display`)
+- Shows each mod's internal version (`.tkcl` / `info.json`) in the mod-list hover tooltip (`Name [vX]`, normalized without `vv` duplication).
+- Adds an optional **Show Mod Version in Mod List** setting (`Settings -> Application`) to display compact `[vX]` suffixes inline next to every mod name.
+- Available as a standalone upstream-ready branch: [`feature/mod-list-version-display`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/mod-list-version-display).
+
+### 5. Local Mod Update Scanner (`feature/local-mod-update-scanner`)
+- Remembers each imported mod's original local source file/folder path and known mod folders in `.data2/local-sources.json` (zero changes to `state.db`).
+- Scans remembered folders for newer versions using natural version comparison (`v31a < v32`, `1.2 < 1.10`), subtitle-tolerant filename matching, and fast `.tkcl` metadata header peeking.
+- Optional **Check Local Mod Updates on Startup** setting (on by default) quietly highlights mods with newer local builds using an amber badge and hover tooltip.
+- Replaces the bottom-bar manual update icon with **Check All Mods for Local Updates** (with a checklist dialog to select all, select none, or pick specific mods), and adds right-click **Check for Update** (spot-check + folder-picker fallback) and **Update from File/Folder...** per mod.
+- Available as a standalone upstream-ready branch: [`feature/local-mod-update-scanner`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/local-mod-update-scanner).
+
 ---
 
 ## Planned Patches (Roadmap)
 
 Each upcoming feature will land as its own segregated patch on top of upstream TKMM:
 
-1. **Wider / resizable mod list & `.tkcl` version display:** Replace the fixed 33% mod-list column with a draggable splitter so long mod names aren't clipped, plus show internal `.tkcl` version numbers on hover or as an optional name suffix.
-2. **Smarter local mod updater:** Remember each mod's original source folder/file path, scan for newer versioned files or higher internal `.tkcl` versions, optionally badge outdated mods on startup, add a **Check all mods for updates** button and single-mod right-click check, and offer clean update-all or pick-a-subset confirmation.
-3. **ELink2 (`.belnk.zs`) merging:** Add automatic ELink2 merging (evaluating existing community tooling such as King Kuranes's Elink Studio first) so effect-heavy mods stop colliding.
-4. **Pane-level `.bflyt` UI merging & `.ainb` merging:** Explore diff-based merging for competing edits to shared vanilla `.bflyt` layouts and `.ainb` graphs (such as `Player.brain.root.ainb`).
+1. **Public Pinwick v2 (versioned manifests & general triggers):** Versioned backwards-compatible manifest schema, general flag-driven cross-off (so non-EventFlow mods like item/armor packs can clear leads via `IsGet.*` or custom flags), and automated arrival/proximity cross-off.
+2. **ELink2 (`.belnk.zs`) merging:** Add automatic ELink2 merging (evaluating existing community tooling such as King Kuranes's Elink Studio first) so effect-heavy mods stop colliding.
+3. **Pane-level `.bflyt` UI merging & `.ainb` merging:** Explore diff-based merging for competing edits to shared vanilla `.bflyt` layouts and `.ainb` graphs (such as `Player.brain.root.ainb`).
 
 ---
 
