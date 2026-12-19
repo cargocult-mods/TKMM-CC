@@ -17,6 +17,12 @@ public partial class LayoutConfig : ObservableObject
     public GridUnitType LowerPanelGridUnitType { get; set; } = GridUnitType.Star;
     public double LowerPanelValue { get; set; } = 1.8;
 
+    public GridUnitType LeftPanelGridUnitType { get; set; } = GridUnitType.Star;
+    public double LeftPanelValue { get; set; } = 1;
+
+    public GridUnitType RightPanelGridUnitType { get; set; } = GridUnitType.Star;
+    public double RightPanelValue { get; set; } = 0.75;
+
     [ObservableProperty]
     [property: JsonIgnore]
     private GridLength _topPanel = GridLength.Star;
@@ -24,6 +30,14 @@ public partial class LayoutConfig : ObservableObject
     [ObservableProperty]
     [property: JsonIgnore]
     private GridLength _lowerPanel = new(0.7, GridUnitType.Star);
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private GridLength _leftPanel = GridLength.Star;
+
+    [ObservableProperty]
+    [property: JsonIgnore]
+    private GridLength _rightPanel = new(0.75, GridUnitType.Star);
 
     public static LayoutConfig Load(string name)
     {
@@ -40,6 +54,19 @@ public partial class LayoutConfig : ObservableObject
         result.Name = name;
         result.TopPanel = new GridLength(result.TopPanelValue, result.TopPanelGridUnitType);
         result.LowerPanel = new GridLength(result.LowerPanelValue, result.LowerPanelGridUnitType);
+
+        if (result.LeftPanelValue <= 0) {
+            result.LeftPanelValue = 1;
+            result.LeftPanelGridUnitType = GridUnitType.Star;
+        }
+
+        if (result.RightPanelValue <= 0) {
+            result.RightPanelValue = 0.75;
+            result.RightPanelGridUnitType = GridUnitType.Star;
+        }
+
+        result.LeftPanel = new GridLength(result.LeftPanelValue, result.LeftPanelGridUnitType);
+        result.RightPanel = new GridLength(result.RightPanelValue, result.RightPanelGridUnitType);
 
         return result;
     }
@@ -67,6 +94,18 @@ public partial class LayoutConfig : ObservableObject
     {
         LowerPanelGridUnitType = value.GridUnitType;
         LowerPanelValue = value.Value;
+    }
+
+    partial void OnLeftPanelChanged(GridLength value)
+    {
+        LeftPanelGridUnitType = value.GridUnitType;
+        LeftPanelValue = value.Value;
+    }
+
+    partial void OnRightPanelChanged(GridLength value)
+    {
+        RightPanelGridUnitType = value.GridUnitType;
+        RightPanelValue = value.Value;
     }
 }
 
