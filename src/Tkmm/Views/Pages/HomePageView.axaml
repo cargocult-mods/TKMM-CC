@@ -69,9 +69,13 @@
 
         <Grid Name="ModDisplayPage"
               Margin="25"
-              ColumnDefinitions="*,Auto,0.5*"
               IsVisible="{Binding ModManager.CurrentProfile.Mods.Count}"
               RowDefinitions="*,Auto">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="{Binding LeftPanel, Source={x:Static pages:HomePageViewModel.Layout}}" MinWidth="160" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="{Binding RightPanel, Source={x:Static pages:HomePageViewModel.Layout}}" MinWidth="240" />
+            </Grid.ColumnDefinitions>
             <Grid Grid.RowSpan="2" RowDefinitions="Auto,*">
                 <Grid Name="TitleGrid"
                       Margin="0,0,0,15"
@@ -296,12 +300,18 @@
                 </Grid>
             </Grid>
 
-            <Border Grid.RowSpan="5"
-                    Grid.Column="1"
-                    Width="1"
-                    Margin="15,0"
-                    VerticalAlignment="Stretch"
-                    Background="{DynamicResource SystemAccentColor}" />
+            <GridSplitter Grid.RowSpan="2"
+                          Grid.Column="1"
+                          Width="3"
+                          MinWidth="3"
+                          Margin="10,0"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Stretch"
+                          Background="{DynamicResource SystemAccentColor}"
+                          CornerRadius="1"
+                          Opacity="0.65"
+                          ResizeDirection="Columns"
+                          DragCompleted="ColumnSplitter_DragCompleted" />
 
             <Grid Name="ModListGrid" Grid.Column="2">
                 <ListBox Classes="ModDragDropListBox"

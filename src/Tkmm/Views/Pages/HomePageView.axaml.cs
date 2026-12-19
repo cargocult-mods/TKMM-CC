@@ -26,4 +26,11 @@ public partial class HomePageView : UserControl
         HomePageViewModel.Layout.LowerPanel = ResizeGridTarget.RowDefinitions[2].Height;
         HomePageViewModel.Layout.Save();
     }
+
+    private void ColumnSplitter_DragCompleted(object? sender, Avalonia.Input.VectorEventArgs e)
+    {
+        HomePageViewModel.Layout.LeftPanel = ModDisplayPage.ColumnDefinitions[0].Width;
+        HomePageViewModel.Layout.RightPanel = ModDisplayPage.ColumnDefinitions[2].Width;
+        HomePageViewModel.Layout.Save();
+    }
 }
