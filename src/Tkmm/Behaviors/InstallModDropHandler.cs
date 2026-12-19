@@ -3,6 +3,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Xaml.Interactions.DragAndDrop;
 using Microsoft.Extensions.Logging;
 using Tkmm.Actions;
+using Tkmm.Core.Services;
 using TkSharp.Core;
 
 namespace Tkmm.Behaviors;
@@ -21,18 +22,25 @@ public class InstallModDropHandler : DropHandlerBase
                 foreach (var item in paths) {
                     switch (item) {
                         case IStorageFile file:
+                            var localFilePath = file.TryGetLocalPath();
                             await using (var input = await file.OpenReadAsync()) {
-                                await ModActions.Instance.Install(file.Name, input);
+                                if (await ModActions.Instance.Install(file.Name, input) is { } installedFileMod && localFilePath is not null) {
+                                    LocalModSourceStore.Shared.Record(installedFileMod, localFilePath);
+                                }
                             }
                             break;
                         case IStorageFolder folder when folder.TryGetLocalPath() is { } folderPath:
-                            await ModActions.Instance.Install(folderPath);
+                            if (await ModActions.Instance.Install(folderPath) is { } installedFolderMod) {
+                                LocalModSourceStore.Shared.Record(installedFolderMod, folderPath);
+                            }
                             break;
                     }
                 }
             }
             else if (e.DataTransfer.TryGetText() is { } arg) {
-                await ModActions.Instance.Install(arg);
+                if (await ModActions.Instance.Install(arg) is { } installedArgMod && (File.Exists(arg) || Directory.Exists(arg))) {
+                    LocalModSourceStore.Shared.Record(installedArgMod, arg);
+                }
             }
         }
         catch (Exception ex) {

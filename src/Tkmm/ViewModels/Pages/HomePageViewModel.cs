@@ -1,13 +1,12 @@
-#if RELEASE
-using Avalonia.Threading;
-#endif
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Tkmm.Actions;
 using Tkmm.Core;
+using Tkmm.Core.Services;
 using Tkmm.Models;
 using TkSharp;
 using TkSharp.Core.Models;
@@ -19,6 +18,8 @@ public partial class HomePageViewModel : ObservableObject
     public static LayoutConfig Layout { get; } = LayoutConfig.Load("HomePageLayout");
 
     public static TkModManager ModManager => TKMM.ModManager;
+
+    public static LocalModUpdateTracker UpdateTracker => LocalModUpdateTracker.Shared;
 
     public Config Config => Config.Shared;
 
@@ -37,6 +38,9 @@ public partial class HomePageViewModel : ObservableObject
 #if RELEASE
         _ = Dispatcher.UIThread.InvokeAsync(async () => await SystemActions.CheckForUpdates(isUserInvoked: false));
 #endif
+        if (Config.Shared.CheckLocalModUpdatesOnStartup) {
+            _ = Dispatcher.UIThread.InvokeAsync(async () => await ImportActions.Instance.CheckAllModUpdates(isUserInvoked: false));
+        }
 #if !SWITCH
         Config.PropertyChanged += (_, e) => {
             if (e.PropertyName is not nameof(Config.TkmmMode)) {
@@ -106,6 +110,26 @@ public partial class HomePageViewModel : ObservableObject
     private static Task Update()
     {
         return ImportActions.Instance.Update();
+    }
+
+    [RelayCommand]
+    private static Task CheckAllUpdates()
+    {
+        return ImportActions.Instance.CheckAllModUpdates(isUserInvoked: true);
+    }
+
+    [RelayCommand]
+    private static Task CheckModUpdate(TkProfileMod? target)
+    {
+        return ImportActions.Instance.CheckSingleModUpdate(target);
+    }
+
+    [RelayCommand]
+    private static Task UpdateModManual(TkProfileMod? target)
+    {
+        return target is not null
+            ? ImportActions.Instance.UpdateManual(target)
+            : ImportActions.Instance.Update();
     }
 
     [RelayCommand]
