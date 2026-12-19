@@ -445,8 +445,12 @@ public sealed partial class ImportActions : GuardedActionGroup<ImportActions>
                 TkModContext context = new(candidate.Mod.Id);
                 await using var stream = File.OpenRead(candidate.CandidatePath);
                 if (await TKMM.Install(candidate.CandidateFileName, stream, TkclSelectionDialog.AttachTo(context), ct: ct) is { } updated) {
+                    if (updated.Id != candidate.Mod.Id) {
+                        LocalModSourceStore.Shared.Remove(candidate.Mod.Id);
+                    }
                     LocalModSourceStore.Shared.Record(updated, candidate.CandidatePath);
                     LocalModUpdateTracker.Shared.Clear(candidate.Mod.Id);
+                    LocalModUpdateTracker.Shared.Clear(updated.Id);
                     succeeded++;
                 }
                 else {

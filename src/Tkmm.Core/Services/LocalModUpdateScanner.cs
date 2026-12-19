@@ -76,18 +76,53 @@ public sealed partial class LocalModUpdateTracker : ObservableObject
 }
 
 /// <summary>
-/// Scans remembered local folders for newer versions of installed mods (by filename version tokens,
-/// internal .tkcl metadata versions/IDs, or newer file timestamps on the same path).
+/// Scans remembered local folders for newer versions of installed mods across arbitrary real-world
+/// naming schemes (semver, v-prefixed, beta/rc/alpha/preview/wip/test, hotfix/patch/fix/rev/build,
+/// date stamps, browser copy suffixes, internal .tkcl metadata IDs/versions, and newer same-version builds).
 /// </summary>
 public static partial class LocalModUpdateScanner
 {
     private static readonly string[] SupportedExtensions = [".tkcl", ".zip", ".7z", ".rar"];
 
-    [GeneratedRegex(@"(?:^|[\s._\-\(\[])v(\d+(?:\.\d+)*)([a-z]?)(?:[\s._\-\)\]]|$)", RegexOptions.IgnoreCase)]
+    // Qualifier right after a version number: tight delimiter (" ", "_", ".", or single "-" without surrounding spaces)
+    // so release subtitles like "v2a - Grounded Test" or "v72 - Playtest fixes" are never misread as qualifiers.
+    private const string QualifierPattern =
+        @"(?:(?:(?<!\s)-|[\s._])?(?:(alpha|dev|wip|preview|pre|test|beta|rc|hotfix|patch|fix|rev|build|update|upd)[\s._\-]?(\d*)|(b|p|r)(\d+)))?";
+
+    // Prefixed versions: v2, v2.1.0, v2.1.0 beta3, ver 2.1, version_1.4.2-rc1, (v33)
+    [GeneratedRegex(
+        @"(?:^|[\s._\-\(\[])(?:version|ver|v)[\s._\-]?(\d+(?:\.\d+)*)([a-z]?)" + QualifierPattern + @"(?=[\s._\-\)\]]|$)",
+        RegexOptions.IgnoreCase)]
     private static partial Regex PrefixVVersionRegex();
 
-    [GeneratedRegex(@"(?:^|[\s._\-\(\[])(\d+\.\d+(?:\.\d+)*)([a-z]?)(?:[\s._\-\)\]]|$)", RegexOptions.IgnoreCase)]
+    // Bare dotted versions: 2.1.0, 2.1.0 beta3, 1.4.2-rc1, 2.0a, 1.8.1_hotfix2
+    [GeneratedRegex(
+        @"(?:^|[\s._\-\(\[])(\d+\.\d+(?:\.\d+)*)([a-z]?)" + QualifierPattern + @"(?=[\s._\-\)\]]|$)",
+        RegexOptions.IgnoreCase)]
     private static partial Regex BareSemverRegex();
+
+    // Standalone named revision/prerelease/build token when no numeric version precedes it:
+    // e.g. "MyMod beta 3.tkcl", "MyMod rc2.zip", "MyMod rev4.zip", "MyMod build 12.zip", "MyMod hotfix 2.zip"
+    [GeneratedRegex(
+        @"(?:^|[\s._\-\(\[])(?:(alpha|dev|wip|preview|pre|test|beta|rc|hotfix|patch|fix|rev|build|update|upd)[\s._\-]?(\d+)|(r)(\d+))(?=[\s._\-\)\]]|$)",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex StandaloneTagVersionRegex();
+
+    // Date-stamped builds: 2026-12-19, 2026_12_19, 2026.12.19, or 20261219
+    [GeneratedRegex(
+        @"(?:^|[\s._\-\(\[])(20\d{2})(?:[\-._]?([01]\d)[\-._]?([0-3]\d))(?=[\s._\-\)\]]|$)",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex DateVersionRegex();
+
+    // Game-version bracket/paren tags like [1.2.1], (1.2.1), [TOTK 1.2.1], (for 1.2.0), [TOTK]
+    [GeneratedRegex(
+        @"[\(\[]\s*(?:(?:for\s+)?(?:totk|zelda)\s+)?(?:(?:1\.[012]\.\d)|(?:totk))\s*[\)\]]",
+        RegexOptions.IgnoreCase)]
+    private static partial Regex GameTagRegex();
+
+    // Trailing browser duplicate copy suffix like " (1)", " (2)"
+    [GeneratedRegex(@"\s*\(\d+\)\s*$")]
+    private static partial Regex BrowserCopySuffixRegex();
 
     [GeneratedRegex(@"[\s._\-]+")]
     private static partial Regex WhitespaceSepRegex();
@@ -152,111 +187,145 @@ public static partial class LocalModUpdateScanner
             return null;
         }
 
-        string installedBase = NormalizeBaseName(record?.SourceFileName is { Length: > 0 } sf ? sf : mod.Name);
-        string altBase = NormalizeBaseName(mod.Name);
-        bool installedIsCombo = IsComboBundleName(mod.Name) || (record is not null && IsComboBundleName(record.SourceFileName));
+        // Collect all candidate files across folders once
+        List<ScannedFileInfo> allFiles = [];
+        foreach (var folder in folders) {
+            allFiles.AddRange(GetOrScanFolder(folder, folderCache));
+        }
 
-        var installedFileVer = TryExtractVersionFromName(record?.SourceFileName) ?? TryExtractVersionFromName(mod.Name);
+        // If the mod was imported before local-sources.json existed (record == null), try recovering its
+        // original .tkcl source file in the scanned folders by exact Mod ID so beta/timestamp baselines work!
+        string? baselinePath = record?.SourcePath;
+        string? baselineFileName = record?.SourceFileName;
+        DateTime baselineMtimeUtc = record?.SourceLastWriteUtc ?? default;
+
+        if (record is null) {
+            foreach (var file in allFiles) {
+                if (!file.IsTkcl) continue;
+                var peek = file.GetOrPeekTkcl();
+                if (peek is not null && peek.Id == mod.Id) {
+                    baselinePath = file.FullPath;
+                    baselineFileName = file.FileName;
+                    baselineMtimeUtc = file.LastWriteUtc;
+                    break;
+                }
+            }
+        }
+
+        string installedBase = NormalizeBaseName(!string.IsNullOrWhiteSpace(baselineFileName) ? baselineFileName : mod.Name);
+        string altBase = NormalizeBaseName(mod.Name);
+        bool installedIsCombo = IsComboBundleName(mod.Name) || IsComboBundleName(baselineFileName);
+
+        var installedFileVer = TryExtractVersionFromName(baselineFileName) ?? TryExtractVersionFromName(mod.Name);
         var installedMetaVer = TryParseVersion(mod.Version);
         bool hasNonDefaultMetaVer = installedMetaVer is not null && !IsDefaultOneZeroZero(mod.Version);
+        var installedEffectiveVer = CombineMetaAndFileVersion(installedMetaVer, hasNonDefaultMetaVer, installedFileVer);
 
         LocalModUpdateCandidate? best = null;
         ParsedVersion? bestVersion = null;
         DateTime bestMtime = DateTime.MinValue;
 
-        foreach (var folder in folders) {
-            var entries = GetOrScanFolder(folder, folderCache);
-            foreach (var file in entries) {
-                if (!installedIsCombo && file.IsCombo) {
-                    continue;
+        foreach (var file in allFiles) {
+            if (!installedIsCombo && file.IsCombo) {
+                continue;
+            }
+
+            bool isSamePath = !string.IsNullOrWhiteSpace(baselinePath)
+                && string.Equals(baselinePath, file.FullPath, StringComparison.OrdinalIgnoreCase);
+
+            bool idMatched = false;
+            bool nameMatched = isSamePath
+                || (!string.IsNullOrWhiteSpace(installedBase) && NamesMatch(installedBase, file.BaseName))
+                || (!string.IsNullOrWhiteSpace(altBase) && NamesMatch(altBase, file.BaseName));
+
+            // Peek internal .tkcl metadata when either name matched OR it's a .tkcl file (fast <1ms header read)
+            TkclPeekInfo? tkcl = null;
+            if (file.IsTkcl || (nameMatched && file.IsZip)) {
+                tkcl = file.GetOrPeekTkcl();
+                if (tkcl is not null && tkcl.Id == mod.Id) {
+                    idMatched = true;
                 }
-
-                // Exact same path check
-                bool isSamePath = record is not null
-                    && !string.IsNullOrWhiteSpace(record.SourcePath)
-                    && string.Equals(record.SourcePath, file.FullPath, StringComparison.OrdinalIgnoreCase);
-
-                bool idMatched = false;
-                bool nameMatched = isSamePath
-                    || (!string.IsNullOrWhiteSpace(installedBase) && NamesMatch(installedBase, file.BaseName))
-                    || (!string.IsNullOrWhiteSpace(altBase) && NamesMatch(altBase, file.BaseName));
-
-                // Peek internal .tkcl metadata when either name matched OR it's a .tkcl file (fast <1ms header read)
-                TkclPeekInfo? tkcl = null;
-                if (file.IsTkcl || (nameMatched && file.IsZip)) {
-                    tkcl = file.GetOrPeekTkcl();
-                    if (tkcl is not null && tkcl.Id == mod.Id) {
-                        idMatched = true;
-                    }
-                    else if (!nameMatched && tkcl is not null && !string.IsNullOrWhiteSpace(tkcl.Name)) {
-                        var tkclBase = NormalizeBaseName(tkcl.Name);
-                        if (NamesMatch(installedBase, tkclBase) || NamesMatch(altBase, tkclBase)) {
-                            nameMatched = true;
-                        }
+                else if (!nameMatched && tkcl is not null && !string.IsNullOrWhiteSpace(tkcl.Name)) {
+                    var tkclBase = NormalizeBaseName(tkcl.Name);
+                    if (NamesMatch(installedBase, tkclBase) || NamesMatch(altBase, tkclBase)) {
+                        nameMatched = true;
                     }
                 }
+            }
 
-                if (!idMatched && !nameMatched) {
-                    continue;
-                }
+            if (!idMatched && !nameMatched) {
+                continue;
+            }
 
-                ParsedVersion? candVersion = null;
-                string? currentLabel = null;
-                string? newLabel = null;
-                string? reason = null;
+            var candMetaVer = tkcl is not null ? TryParseVersion(tkcl.Version) : null;
+            bool candHasNonDefaultMeta = candMetaVer is not null && !IsDefaultOneZeroZero(tkcl?.Version);
+            var candEffectiveVer = CombineMetaAndFileVersion(candMetaVer, candHasNonDefaultMeta, file.FileVersion);
 
-                // 1. Prefer internal .tkcl version comparison when candidate has a real .tkcl version
-                if (tkcl is not null && TryParseVersion(tkcl.Version) is { } candTkclVer) {
-                    var currentBaseline = hasNonDefaultMetaVer ? installedMetaVer : (installedFileVer ?? installedMetaVer);
-                    if (currentBaseline is not null && candTkclVer.CompareTo(currentBaseline) > 0) {
-                        candVersion = candTkclVer;
-                        currentLabel = currentBaseline.Display;
-                        newLabel = candTkclVer.Display;
+            ParsedVersion? candVersion = null;
+            string? currentLabel = null;
+            string? newLabel = null;
+            string? reason = null;
+
+            // 1. Compare combined effective versions (handles semver, vN, beta/rc/alpha/wip/test -> final -> hotfix/rev/letter)
+            if (candEffectiveVer is not null && installedEffectiveVer is not null) {
+                int cmp = candEffectiveVer.CompareTo(installedEffectiveVer);
+                if (cmp > 0) {
+                    candVersion = candEffectiveVer;
+                    currentLabel = installedEffectiveVer.Display;
+                    newLabel = candEffectiveVer.Display;
+                    if (tkcl is not null && candMetaVer is not null && installedMetaVer is not null && candMetaVer.CompareTo(installedMetaVer) > 0) {
                         reason = idMatched ? "tkcl version (same mod ID)" : "tkcl version";
                     }
-                }
-
-                // 2. Fallback to filename version comparison (e.g. Mabe v31a.zip -> v33.zip, Wellheads v12a -> v13)
-                if (reason is null && file.FileVersion is { } candFileVer) {
-                    var currentBaseline = installedFileVer ?? (hasNonDefaultMetaVer ? installedMetaVer : null);
-                    if (currentBaseline is not null && candFileVer.CompareTo(currentBaseline) > 0) {
-                        candVersion = candFileVer;
-                        currentLabel = currentBaseline.Display;
-                        newLabel = candFileVer.Display;
-                        reason = "newer filename version";
+                    else {
+                        reason = idMatched ? "newer filename version (same mod ID)" : "newer filename version";
                     }
                 }
-
-                // 3. Same file overwritten in place with a newer timestamp
-                if (reason is null && isSamePath && record is not null
-                    && record.SourceLastWriteUtc != default
-                    && file.LastWriteUtc > record.SourceLastWriteUtc.AddSeconds(2)) {
-                    currentLabel = installedFileVer?.Display ?? (hasNonDefaultMetaVer ? installedMetaVer!.Display : record.SourceLastWriteUtc.ToLocalTime().ToString("g"));
-                    newLabel = file.FileVersion?.Display ?? file.LastWriteUtc.ToLocalTime().ToString("g");
-                    reason = "source file modified";
-                }
-
-                if (reason is null) {
+                else if (cmp < 0) {
+                    // Explicitly older version sitting in the folder (e.g. beta2 when beta3 is installed): never suggest!
                     continue;
                 }
+            }
 
-                bool isBetter = best is null
-                    || (candVersion is not null && (bestVersion is null || candVersion.CompareTo(bestVersion) > 0))
-                    || (candVersion is not null && bestVersion is not null && candVersion.CompareTo(bestVersion) == 0 && file.LastWriteUtc > bestMtime)
-                    || (candVersion is null && bestVersion is null && file.LastWriteUtc > bestMtime);
+            // 2. Same file overwritten in place with a newer timestamp
+            if (reason is null && isSamePath && baselineMtimeUtc != default
+                && file.LastWriteUtc > baselineMtimeUtc.AddSeconds(2)) {
+                candVersion = candEffectiveVer;
+                currentLabel = installedEffectiveVer?.Display ?? baselineMtimeUtc.ToLocalTime().ToString("g");
+                newLabel = candEffectiveVer?.Display ?? file.LastWriteUtc.ToLocalTime().ToString("g");
+                reason = "source file modified";
+            }
 
-                if (isBetter) {
-                    best = new LocalModUpdateCandidate(
-                        mod,
-                        file.FullPath,
-                        file.FileName,
-                        currentLabel ?? mod.Version,
-                        newLabel ?? file.FileName,
-                        reason,
-                        tkcl is not null);
-                    bestVersion = candVersion;
-                    bestMtime = file.LastWriteUtc;
-                }
+            // 3. Different file for the same mod with equal version (or both unversioned) and strictly newer timestamp
+            //    (e.g. "MyMod v2.1.0 - fix.tkcl" or "MyMod (1).zip" dropped after "MyMod v2.1.0.tkcl")
+            if (reason is null && !isSamePath && baselineMtimeUtc != default
+                && file.LastWriteUtc > baselineMtimeUtc.AddSeconds(2)
+                && (candEffectiveVer is null || installedEffectiveVer is null || candEffectiveVer.CompareTo(installedEffectiveVer) == 0)) {
+                candVersion = candEffectiveVer;
+                currentLabel = installedEffectiveVer?.Display ?? baselineMtimeUtc.ToLocalTime().ToString("g");
+                newLabel = candEffectiveVer?.Display ?? file.LastWriteUtc.ToLocalTime().ToString("g");
+                reason = idMatched ? "newer build (same mod ID)" : "newer build (same version)";
+            }
+
+            if (reason is null) {
+                continue;
+            }
+
+            bool isBetter = best is null
+                || (candVersion is not null && (bestVersion is null || candVersion.CompareTo(bestVersion) > 0))
+                || (candVersion is not null && bestVersion is not null && candVersion.CompareTo(bestVersion) == 0 && file.LastWriteUtc > bestMtime)
+                || (candVersion is null && bestVersion is null && file.LastWriteUtc > bestMtime);
+
+            if (isBetter) {
+                best = new LocalModUpdateCandidate(
+                    mod,
+                    file.FullPath,
+                    file.FileName,
+                    currentLabel ?? mod.Version,
+                    newLabel ?? file.FileName,
+                    reason,
+                    tkcl is not null);
+                bestVersion = candVersion;
+                bestMtime = file.LastWriteUtc;
             }
         }
 
@@ -269,26 +338,25 @@ public static partial class LocalModUpdateScanner
             return string.Empty;
         }
 
-        string s = name.Trim();
+        string s = StripExtensionAndNoise(name);
 
-        // Strip known archive/mod extensions
-        foreach (var ext in SupportedExtensions) {
-            if (s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) {
-                s = s[..^ext.Length];
-                break;
+        // Find the earliest version/date/standalone-tag token (at index >= 3 so short mod names aren't emptied)
+        int cutIndex = int.MaxValue;
+
+        void ConsiderMatch(Match m)
+        {
+            if (m.Success && m.Index >= 3 && m.Index < cutIndex) {
+                cutIndex = m.Index;
             }
         }
 
-        // Strip version marker and any trailing release subtitle (e.g. "MSQ Wellheads v12a - Drowned...")
-        var vMatch = PrefixVVersionRegex().Match(s);
-        if (vMatch.Success && vMatch.Index >= 3) {
-            s = s[..vMatch.Index];
-        }
-        else {
-            var sMatch = BareSemverRegex().Match(s);
-            if (sMatch.Success && sMatch.Index >= 3) {
-                s = s[..sMatch.Index];
-            }
+        ConsiderMatch(PrefixVVersionRegex().Match(s));
+        ConsiderMatch(BareSemverRegex().Match(s));
+        ConsiderMatch(DateVersionRegex().Match(s));
+        ConsiderMatch(StandaloneTagVersionRegex().Match(s));
+
+        if (cutIndex < int.MaxValue) {
+            s = s[..cutIndex];
         }
 
         s = s.ToLowerInvariant();
@@ -312,22 +380,40 @@ public static partial class LocalModUpdateScanner
             return null;
         }
 
-        string stem = name.Trim();
-        foreach (var ext in SupportedExtensions) {
-            if (stem.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) {
-                stem = stem[..^ext.Length];
-                break;
+        string stem = StripExtensionAndNoise(name);
+
+        // 1. Prefer v/ver/version-prefixed matches (e.g. "v2.1.0 beta3", "ver 2.0", "ELink2 v3")
+        var vMatches = PrefixVVersionRegex().Matches(stem);
+        if (vMatches.Count > 0) {
+            var chosen = PickBestTokenMatch(stem, vMatches);
+            return BuildFromVersionMatch(chosen);
+        }
+
+        // 2. Bare dotted semver (e.g. "2.1.0 beta3", "1.4.2-rc1")
+        var sMatches = BareSemverRegex().Matches(stem);
+        if (sMatches.Count > 0) {
+            var chosen = PickBestTokenMatch(stem, sMatches);
+            return BuildFromVersionMatch(chosen);
+        }
+
+        // 3. Date-stamped builds (e.g. "2026-12-19" or "20261219")
+        var dMatches = DateVersionRegex().Matches(stem);
+        if (dMatches.Count > 0) {
+            var dm = PickBestTokenMatch(stem, dMatches);
+            if (int.TryParse(dm.Groups[1].Value, out int yr)
+                && int.TryParse(dm.Groups[2].Value, out int mo) && mo is >= 1 and <= 12
+                && int.TryParse(dm.Groups[3].Value, out int dy) && dy is >= 1 and <= 31) {
+                return new ParsedVersion([yr, mo, dy], "", FinalReleaseRank, 0, $"{yr:D4}-{mo:D2}-{dy:D2}");
             }
         }
 
-        var vm = PrefixVVersionRegex().Match(stem);
-        if (vm.Success) {
-            return BuildParsedVersion(vm.Groups[1].Value, vm.Groups[2].Value);
-        }
-
-        var sm = BareSemverRegex().Match(stem);
-        if (sm.Success) {
-            return BuildParsedVersion(sm.Groups[1].Value, sm.Groups[2].Value);
+        // 4. Standalone revision/prerelease/build token without preceding numeric version (e.g. "MyMod beta 3", "MyMod rev4")
+        var tMatches = StandaloneTagVersionRegex().Matches(stem);
+        if (tMatches.Count > 0) {
+            var tm = PickBestTokenMatch(stem, tMatches);
+            string tag = !string.IsNullOrEmpty(tm.Groups[1].Value) ? tm.Groups[1].Value : tm.Groups[3].Value;
+            string num = !string.IsNullOrEmpty(tm.Groups[2].Value) ? tm.Groups[2].Value : tm.Groups[4].Value;
+            return BuildParsedVersion("0", "", tag, num);
         }
 
         return null;
@@ -340,16 +426,64 @@ public static partial class LocalModUpdateScanner
         }
 
         string s = raw.Trim();
-        if (s.StartsWith('v') || s.StartsWith('V')) {
-            s = s[1..].Trim();
+        if (s.StartsWith("version", StringComparison.OrdinalIgnoreCase)) {
+            s = s[7..].TrimStart(' ', '.', '_', '-');
+        }
+        else if (s.StartsWith("ver", StringComparison.OrdinalIgnoreCase)) {
+            s = s[3..].TrimStart(' ', '.', '_', '-');
+        }
+        else if (s.StartsWith('v') || s.StartsWith('V')) {
+            s = s[1..].TrimStart(' ', '.', '_', '-');
         }
 
-        var m = Regex.Match(s, @"^(\d+(?:\.\d+)*)([a-z]?)(?:[-_\s]?(rc|beta|alpha|pre)(\d*))?$", RegexOptions.IgnoreCase);
+        var m = Regex.Match(
+            s,
+            @"^(\d+(?:\.\d+)*)([a-z]?)" + QualifierPattern + @"$",
+            RegexOptions.IgnoreCase);
         if (!m.Success) {
             return TryExtractVersionFromName(s);
         }
 
-        return BuildParsedVersion(m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, m.Groups[4].Value);
+        return BuildFromVersionMatch(m);
+    }
+
+    private const int FinalReleaseRank = 4;
+
+    private static string StripExtensionAndNoise(string name)
+    {
+        string s = name.Trim();
+        foreach (var ext in SupportedExtensions) {
+            if (s.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) {
+                s = s[..^ext.Length];
+                break;
+            }
+        }
+
+        s = BrowserCopySuffixRegex().Replace(s, "");
+        s = GameTagRegex().Replace(s, " ");
+        return s.Trim();
+    }
+
+    private static Match PickBestTokenMatch(string stem, MatchCollection matches)
+    {
+        if (matches.Count == 1) {
+            return matches[0];
+        }
+
+        // If the final version token sits right at the end of the filename (e.g. "TDOH Compat - Mabe v33 ... ELink2 v2"),
+        // it represents the package's own version; otherwise (e.g. "MSQ Wellheads v13 - subtitle"), use the first token.
+        var last = matches[^1];
+        string tail = stem[(last.Index + last.Length)..].Trim(' ', ')', ']', '-', '_', '.');
+        return tail.Length == 0 ? last : matches[0];
+    }
+
+    private static ParsedVersion? BuildFromVersionMatch(Match m)
+    {
+        string numeric = m.Groups[1].Value;
+        string letter = m.Groups[2].Value;
+        string tag = !string.IsNullOrEmpty(m.Groups[3].Value) ? m.Groups[3].Value : m.Groups[5].Value;
+        string tagNum = !string.IsNullOrEmpty(m.Groups[4].Value) ? m.Groups[4].Value : m.Groups[6].Value;
+        return BuildParsedVersion(numeric, letter, tag, tagNum);
     }
 
     private static ParsedVersion? BuildParsedVersion(string numeric, string letterSuffix, string preTag = "", string preNum = "")
@@ -367,16 +501,54 @@ public static partial class LocalModUpdateScanner
         }
 
         string letter = letterSuffix.ToLowerInvariant();
-        int preRank = preTag.ToLowerInvariant() switch {
-            "" => 3,
-            "rc" => 2,
-            "beta" => 1,
-            "alpha" or "pre" => 0,
-            _ => 1
+        string normTag = preTag.ToLowerInvariant();
+        int rank = normTag switch {
+            "" => FinalReleaseRank,
+            "alpha" or "dev" or "wip" => 0,
+            "pre" or "preview" or "test" => 1,
+            "beta" or "b" => 2,
+            "rc" => 3,
+            "hotfix" or "patch" or "fix" or "rev" or "r" or "build" or "p" or "upd" or "update" => 5,
+            _ => 2
         };
-        int preOrdinal = int.TryParse(preNum, out var pn) ? pn : 0;
-        string display = $"v{numeric}{letter}" + (string.IsNullOrEmpty(preTag) ? "" : $"-{preTag.ToLowerInvariant()}{preNum}");
-        return new ParsedVersion(nums, letter, preRank, preOrdinal, display);
+
+        int ordinal = int.TryParse(preNum, out var pn) ? pn : 0;
+        string displayTag = normTag switch {
+            "b" => "beta",
+            "p" => "patch",
+            "r" => "rev",
+            "upd" => "update",
+            _ => normTag
+        };
+
+        string display = numeric == "0" && !string.IsNullOrEmpty(displayTag)
+            ? $"{displayTag}{preNum}"
+            : $"v{numeric}{letter}" + (string.IsNullOrEmpty(displayTag) ? "" : $"-{displayTag}{preNum}");
+
+        return new ParsedVersion(nums, letter, rank, ordinal, display);
+    }
+
+    private static ParsedVersion? CombineMetaAndFileVersion(
+        ParsedVersion? metaVer,
+        bool hasNonDefaultMetaVer,
+        ParsedVersion? fileVer)
+    {
+        if (!hasNonDefaultMetaVer) {
+            return fileVer ?? metaVer;
+        }
+
+        if (fileVer is null) {
+            return metaVer;
+        }
+
+        if (metaVer is not null && metaVer.HasSameNumbers(fileVer)) {
+            if (metaVer.HasQualifier && !fileVer.HasQualifier) {
+                return metaVer;
+            }
+            return fileVer;
+        }
+
+        return metaVer;
     }
 
     private static bool IsDefaultOneZeroZero(string? version)
@@ -512,6 +684,19 @@ public static partial class LocalModUpdateScanner
     public sealed record ParsedVersion(int[] Numbers, string LetterSuffix, int PreReleaseRank, int PreReleaseNumber, string Display)
         : IComparable<ParsedVersion>
     {
+        public bool HasQualifier => PreReleaseRank != FinalReleaseRank || !string.IsNullOrEmpty(LetterSuffix);
+
+        public bool HasSameNumbers(ParsedVersion other)
+        {
+            int len = Math.Max(Numbers.Length, other.Numbers.Length);
+            for (int i = 0; i < len; i++) {
+                int a = i < Numbers.Length ? Numbers[i] : 0;
+                int b = i < other.Numbers.Length ? other.Numbers[i] : 0;
+                if (a != b) return false;
+            }
+            return true;
+        }
+
         public int CompareTo(ParsedVersion? other)
         {
             if (other is null) return 1;
