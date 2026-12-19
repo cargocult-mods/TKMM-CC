@@ -23,7 +23,8 @@ An unofficial fork of [Tears of the Kingdom Mod Manager (TKMM)](https://github.c
 
 ### 2. Pinwick: Dynamic mod clue NPC (`feature/pinwick`)
 Pinwick is an in-universe Hyrule field cartographer stationed at the Lookout Landing Emergency Shelter map board. He can give you Leads: mini quests that are **automatically generated** from compatible mods. 
-Leads are usually a map pin guiding you to they key location to get started with the mod's content, and for best effect, a little spoiler-free clue and description for the Adventure Log.
+
+Leads are usually a map pin guiding you to the key location to get started with the mod's content, and for best effect, a little spoiler-free clue and description for the Adventure Log.
 
 His eventflow is automatically and dynamically generated during the merge based on `pinwick.json` files alongside each mod. They are easily-written files defining the lead's details and text.
 This means his offered leads only reflect the mods you have installed and no more.
