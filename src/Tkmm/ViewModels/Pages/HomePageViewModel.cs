@@ -1,13 +1,12 @@
-#if RELEASE
-using Avalonia.Threading;
-#endif
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Tkmm.Actions;
 using Tkmm.Core;
+using Tkmm.Core.Services;
 using Tkmm.Models;
 using TkSharp;
 using TkSharp.Core.Models;
@@ -19,6 +18,10 @@ public partial class HomePageViewModel : ObservableObject
     public static LayoutConfig Layout { get; } = LayoutConfig.Load("HomePageLayout");
 
     public static TkModManager ModManager => TKMM.ModManager;
+
+    public static PendingMergeTracker MergeTracker => PendingMergeTracker.Shared;
+
+    private static bool _mergeTrackerWired;
 
     public Config Config => Config.Shared;
 
@@ -34,11 +37,26 @@ public partial class HomePageViewModel : ObservableObject
 
     public HomePageViewModel()
     {
+        if (!_mergeTrackerWired) {
+            _mergeTrackerWired = true;
+            PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
+            TkProfile.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
+            ModManager.PropertyChanged += static (_, e) => {
+                if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
+                    PendingMergeTracker.Shared.Refresh();
+                }
+            };
+        }
 #if RELEASE
         _ = Dispatcher.UIThread.InvokeAsync(async () => await SystemActions.CheckForUpdates(isUserInvoked: false));
 #endif
 #if !SWITCH
         Config.PropertyChanged += (_, e) => {
+            if (e.PropertyName is nameof(Config.MergeOutput)) {
+                PendingMergeTracker.Shared.Refresh();
+                return;
+            }
+
             if (e.PropertyName is not nameof(Config.TkmmMode)) {
                 return;
             }
@@ -48,6 +66,7 @@ public partial class HomePageViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowApplyDropDown));
         };
 #endif
+        PendingMergeTracker.Shared.Refresh();
     }
 
     [RelayCommand]
