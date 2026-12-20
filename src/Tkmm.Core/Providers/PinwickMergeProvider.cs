@@ -25,7 +25,7 @@ namespace Tkmm.Core.Providers;
 public static partial class PinwickMergeProvider
 {
     private const int SchemaVersion = 1;
-    private const int SortBase = 7950;
+    private const int SortBase = 4000;
     private const int AutoCollapseMax = 4;
     private const int ChoiceMax = 24;
     private const int LineMax = 40;
@@ -102,6 +102,9 @@ public static partial class PinwickMergeProvider
         public string? ChallengeId { get; init; }
         public string? Title { get; init; }
         public string? LeadTitle { get; init; }
+        public List<string> ClearFlags { get; init; } = [];
+        public bool ClearRequireAll { get; init; }
+        public bool KeepOpen { get; init; }
         public string? MatchMod { get; init; }
         public string? ModZip { get; init; }
     }
@@ -120,7 +123,11 @@ public static partial class PinwickMergeProvider
         public required string Title { get; init; }
         public string? ChallengeId { get; init; }
         public uint? StepEnumHash { get; init; }
-        public bool HasBoolExp => StepEnumHash.HasValue;
+        public List<string> ClearFlags { get; init; } = [];
+        public bool ClearRequireAll { get; init; }
+        public bool KeepOpen { get; init; }
+        public bool HasBoolExp => !KeepOpen && (StepEnumHash.HasValue || ClearFlags.Count > 0);
+        public bool UseForceProgress => !KeepOpen && ClearFlags.Count > 0;
         public List<TkChangelog> SourceChangelogs { get; init; } = [];
     }
 
@@ -369,6 +376,9 @@ public static partial class PinwickMergeProvider
                 Title = displayTitle,
                 ChallengeId = entry.ChallengeId,
                 StepEnumHash = stepEnumHash,
+                ClearFlags = entry.ClearFlags,
+                ClearRequireAll = entry.ClearRequireAll,
+                KeepOpen = entry.KeepOpen,
                 SourceChangelogs = changelogs
             });
         }
@@ -710,6 +720,19 @@ public static partial class PinwickMergeProvider
             EnsureDiegetic(leadTitle, $"{source}:{id}:lead_title");
         }
 
+        List<string> clearFlags = [];
+        AddStringOrArray(el, "clear_flag", clearFlags, prefix: null);
+        AddStringOrArray(el, "clear_flags", clearFlags, prefix: null);
+        AddStringOrArray(el, "clear_item", clearFlags, prefix: "IsGet.");
+        AddStringOrArray(el, "clear_items", clearFlags, prefix: "IsGet.");
+
+        var clearMode = GetOptionalString(el, "clear_mode");
+        bool clearRequireAll = string.Equals(clearMode, "all", StringComparison.OrdinalIgnoreCase);
+
+        var closeMode = GetOptionalString(el, "close_mode");
+        bool keepOpen = string.Equals(closeMode, "keep_open", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(closeMode, "perpetual", StringComparison.OrdinalIgnoreCase);
+
         return new ManifestEntry {
             Id = id,
             Kind = kind,
@@ -725,9 +748,42 @@ public static partial class PinwickMergeProvider
             ChallengeId = challengeId,
             Title = title,
             LeadTitle = leadTitle,
+            ClearFlags = clearFlags,
+            ClearRequireAll = clearRequireAll,
+            KeepOpen = keepOpen,
             MatchMod = GetOptionalString(el, "match_mod"),
             ModZip = GetOptionalString(el, "mod_zip")
         };
+    }
+
+    private static void AddStringOrArray(JsonElement el, string prop, List<string> dest, string? prefix)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind == JsonValueKind.Null) {
+            return;
+        }
+
+        static void AppendOne(string? raw, List<string> target, string? pfx)
+        {
+            var s = raw?.Trim();
+            if (string.IsNullOrEmpty(s)) return;
+            if (!string.IsNullOrEmpty(pfx) && !s.StartsWith(pfx, StringComparison.Ordinal)) {
+                s = pfx + s;
+            }
+            if (!target.Contains(s)) {
+                target.Add(s);
+            }
+        }
+
+        if (v.ValueKind == JsonValueKind.String) {
+            AppendOne(v.GetString(), dest, prefix);
+        }
+        else if (v.ValueKind == JsonValueKind.Array) {
+            foreach (var item in v.EnumerateArray()) {
+                if (item.ValueKind == JsonValueKind.String) {
+                    AppendOne(item.GetString(), dest, prefix);
+                }
+            }
+        }
     }
 
     private static string GetRequiredString(JsonElement el, string prop, string source)
@@ -988,36 +1044,11 @@ public static partial class PinwickMergeProvider
             _choices = choices;
             _fc = new Flowchart("CC_HO_Deck");
 
-            _fc.Actors.Add(MakeActor("Npc_EventStarter", ["EventTalk"], ["EventQueryIsOnRecentTalkFlag"], exceptionalBindType: 1));
-            _fc.Actors.Add(MakeActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool", "EventQueryIsGameDataBoolExp"]));
-            _fc.Actors.Add(MakeActor("GameSystemActor", [], ["EventQueryTalkChoice2", "EventQueryTalkChoice3", "EventQueryTalkChoice4"]));
-            _fc.Actors.Add(MakeActor("EventSystemActor", ["EventWait"], []));
-            _fc.Actors.Add(MakeActor("ChallengeSystemActor", ["EventTriggerProgressChallengeStep", "EventTriggerRollbackChallengeStep"], []));
-        }
-
-        private static Actor MakeActor(string name, List<string> actions, List<string> queries, int? exceptionalBindType = null)
-        {
-            var p = new Container();
-            p["EventMemberCreateMethod"] = new ContainerItem { Int = 0 };
-            if (exceptionalBindType.HasValue) {
-                p["ExceptionalBindType"] = new ContainerItem { Int = exceptionalBindType.Value };
-            }
-            p["IsBindNearestActor"] = new ContainerItem { Bool = false };
-            p["IsGrounding"] = new ContainerItem { Bool = false };
-            p["IsWorld"] = new ContainerItem { Bool = false };
-            p["UseEventAS"] = new ContainerItem { String = "" };
-            p["UseEventModelAnime"] = new ContainerItem { String = "" };
-
-            return new Actor {
-                Name = name,
-                SecondaryName = "",
-                ArgumentName = "",
-                EntryPointIndex = -1,
-                CutNumber = 1,
-                Actions = actions,
-                Queries = queries,
-                Parameters = p
-            };
+            _fc.Actors.Add(CreateBfevActor("Npc_EventStarter", ["EventTalk"], ["EventQueryIsOnRecentTalkFlag"], exceptionalBindType: 1));
+            _fc.Actors.Add(CreateBfevActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool", "EventQueryIsGameDataBoolExp"]));
+            _fc.Actors.Add(CreateBfevActor("GameSystemActor", [], ["EventQueryTalkChoice2", "EventQueryTalkChoice3", "EventQueryTalkChoice4"]));
+            _fc.Actors.Add(CreateBfevActor("EventSystemActor", ["EventWait"], []));
+            _fc.Actors.Add(CreateBfevActor("ChallengeSystemActor", ["EventTriggerProgressChallengeStep", "EventTriggerRollbackChallengeStep"], []));
         }
 
         private short AddEvent(Event ev)
@@ -1226,25 +1257,23 @@ public static partial class PinwickMergeProvider
         List<CompiledLead> leads, List<SheetGroup> sheets, DialogueOverrides? dialogue = null)
     {
         var msgs = new Dictionary<string, string[]>(StringComparer.Ordinal) {
-            ["Deck_Top"] = ["{Normal}Which sheet would you like to see?"],
+            ["Deck_Root"] = ["{Normal}Want the full rundown, or a group?"],
+            ["Deck_Top"] = ["{Normal}Which group would you like to see?"],
             ["Pick"] = ["{~Normal}Which note caught your eye?"],
             ["All"] = ["{Normal:Understand_00}I'll mark each one as we go."],
             ["AllDone"] = ["{Normal:Ease_00}Those are all on your map now."],
             ["Marked"] = ["{Normal:Understand_00}Marked on your map."],
             ["AlreadyBegun"] = ["{Normal:Notice}Looks like you're already onto that.", "No need for my ink there."],
             ["AlreadyMarked"] = ["{Normal}That one's already on your map."],
-            ["ClearAsk"] = ["{Thinking:QuestionNormal}Rub out all my marks from your map?"],
-            ["Cleared"] = ["{Normal:Ease_00}All clean. Ask me anytime if", "you want them back."],
         };
 
         var choices = new Dictionary<int, string> {
+            [280] = "Tell me everything.",
+            [281] = "Tell me about...",
             [291] = "Leave.",
             [300] = "Mark all of these.",
             [301] = "Let me choose.",
-            [290] = "Erase your marks.",
             [302] = "Back.",
-            [310] = "Rub them out.",
-            [311] = "Leave them.",
             [320] = "Mark this one.",
             [900] = "Turn the page.",
             [901] = "Back.",
@@ -1272,19 +1301,6 @@ public static partial class PinwickMergeProvider
         var ctx = new DeckFlowBuilder(msgs, choices);
         short leave = ctx.Wait(3, -1);
 
-        short topAsk = singleSheet
-            ? (short)-1
-            : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 291]);
-
-        short clearAsk = ctx.Ask("ClearAsk", [310, 311]);
-        short clearCur = leave;
-        for (int i = leads.Count - 1; i >= 0; i--) {
-            var k = leads[i].Key;
-            var rb = ctx.RollbackToReady(k, clearCur);
-            var unset = ctx.SetBool(MarkedFlag(k), false, rb);
-            clearCur = ctx.QueryBool(MarkedFlag(k), unset, clearCur);
-        }
-
         short AddIfOpen(CompiledLead lead, short nextIdx)
         {
             var mark = ctx.MarkWithCrumb(lead.Key, nextIdx);
@@ -1294,10 +1310,28 @@ public static partial class PinwickMergeProvider
                 : checkMarked;
         }
 
+        // Full data dump across all sheets ("Tell me everything.")
+        short bulkAll = ctx.Talk("AllDone", leave);
+        for (int si = sheets.Count - 1; si >= 0; si--) {
+            for (int li = sheets[si].Leads.Count - 1; li >= 0; li--) {
+                bulkAll = AddIfOpen(sheets[si].Leads[li], bulkAll);
+            }
+        }
+        short markEverything = ctx.Talk("All", bulkAll);
+
+        short rootAsk = singleSheet
+            ? (short)-1
+            : ctx.Ask("Deck_Root", [280, 281, 291]);
+
+        short topAsk = singleSheet
+            ? (short)-1
+            : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 302]);
+
         List<short> deckEntries = [];
         foreach (var sheet in sheets) {
-            int backChoice = singleSheet ? 291 : 302;
-            short deckAsk = ctx.Ask($"Deck_{sheet.Key}", [300, 301, 290, backChoice]);
+            short deckAsk = singleSheet
+                ? ctx.Ask($"Deck_{sheet.Key}", [280, 301, 291])
+                : ctx.Ask($"Deck_{sheet.Key}", [300, 301, 302]);
 
             short bulk = ctx.Talk("AllDone", leave);
             for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
@@ -1334,19 +1368,18 @@ public static partial class PinwickMergeProvider
                 ctx.Menu(pageAsks[pi], [.. targets]);
             }
 
-            ctx.Menu(deckAsk, [markAll, pageAsks[0], clearAsk, singleSheet ? leave : topAsk]);
+            ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0], singleSheet ? leave : topAsk]);
             deckEntries.Add(deckAsk);
         }
 
         short menuEntry;
         if (singleSheet) {
-            ctx.Menu(clearAsk, [ctx.Talk("Cleared", clearCur), deckEntries[0]]);
             menuEntry = deckEntries[0];
         }
         else {
-            ctx.Menu(clearAsk, [ctx.Talk("Cleared", clearCur), topAsk]);
-            ctx.Menu(topAsk, [.. deckEntries, leave]);
-            menuEntry = topAsk;
+            ctx.Menu(topAsk, [.. deckEntries, rootAsk]);
+            ctx.Menu(rootAsk, [markEverything, topAsk, leave]);
+            menuEntry = rootAsk;
         }
 
         // Silent 0-frame sweep on opening Pinwick's menu: roll any already-started or completed leads
@@ -1396,9 +1429,9 @@ public static partial class PinwickMergeProvider
                 }));
             }
 
-            // Only Ready -> Lead (no Shelved limbo, no ForceProgressGameData pushing to Complete).
-            // When the target mod's quest starts, the auto-spliced EventTriggerRollbackChallengeStep("Ready")
-            // rolls Pinwick's lead back to Ready so it disappears completely from the Adventure Log.
+            // Ready -> Lead (plus optional vanilla ForceProgressGameData for flag/item-driven leads).
+            // EventFlow quests receive a brief Complete banner -> silent rollback to Ready when started;
+            // flag/item leads auto-complete natively via ForceProgressGameData and clear on next Pinwick chat.
             var steps = new BymlArray {
                 new Byml(new BymlMap {
                     ["DestinationPoint"] = new Byml(new BymlArray()),
@@ -1411,7 +1444,7 @@ public static partial class PinwickMergeProvider
                 }),
                 new Byml(new BymlMap {
                     ["DestinationPoint"] = new Byml(destPts),
-                    ["ForceProgressGameData"] = new Byml(""),
+                    ["ForceProgressGameData"] = new Byml(lead.UseForceProgress ? ExpName(lead.Key) : ""),
                     ["IsMiniGame"] = new Byml(false),
                     ["IsNotChangeAdventureLog"] = new Byml(false),
                     ["Name"] = new Byml("Lead"),
@@ -1471,17 +1504,36 @@ public static partial class PinwickMergeProvider
                 })
             });
 
-            if (lead.StepEnumHash is { } qh) {
+            if (lead.HasBoolExp) {
                 uint eh = MurmurHash3_32(ExpName(lead.Key));
-                var ops = new BymlArray {
-                    new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }),
-                    new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashNotReady) }),
-                    new Byml(new BymlArray { new Byml(5UL) }),
-                    new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }),
-                    new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashReady) }),
-                    new Byml(new BymlArray { new Byml(5UL) }),
-                    new Byml(new BymlArray { new Byml(3UL) }),
-                };
+                var ops = new BymlArray();
+                bool pushedStepExpr = false;
+
+                if (lead.StepEnumHash is { } qh) {
+                    ops.Add(new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashNotReady) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(5UL) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(1UL), new Byml((ulong)qh) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(2UL), new Byml((ulong)HashReady) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(5UL) }));
+                    ops.Add(new Byml(new BymlArray { new Byml(3UL) }));
+                    pushedStepExpr = true;
+                }
+
+                if (lead.ClearFlags.Count > 0) {
+                    foreach (var flagName in lead.ClearFlags) {
+                        uint fh = MurmurHash3_32(flagName);
+                        ops.Add(new Byml(new BymlArray { new Byml(0UL), new Byml((ulong)fh) }));
+                    }
+                    ulong combineOp = lead.ClearRequireAll ? 3UL : 4UL; // 3=AND, 4=OR (vanilla TreasureOfLambda_FierceDeity)
+                    for (int k = 1; k < lead.ClearFlags.Count; k++) {
+                        ops.Add(new Byml(new BymlArray { new Byml(combineOp) }));
+                    }
+                    if (pushedStepExpr) {
+                        ops.Add(new Byml(new BymlArray { new Byml(4UL) })); // OR quest started with clear flags
+                    }
+                }
+
                 boolExps[eh] = new Byml(new BymlMap {
                     ["Hash"] = new Byml(eh),
                     ["ResetTypeValue"] = new Byml(0),
@@ -1799,7 +1851,7 @@ public static partial class PinwickMergeProvider
         var splicedCanonicals = new Dictionary<string, (BfevFile File, int DictId, TkChangelogEntry OrigEntry)>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var lead in leads) {
-            if (string.IsNullOrEmpty(lead.ChallengeId) || lead.SourceChangelogs.Count == 0) {
+            if (lead.KeepOpen || string.IsNullOrEmpty(lead.ChallengeId) || lead.SourceChangelogs.Count == 0) {
                 continue;
             }
 
@@ -1904,6 +1956,41 @@ public static partial class PinwickMergeProvider
         return haystack.AsSpan().IndexOf(needleBytes) >= 0;
     }
 
+    private static Actor CreateBfevActor(string name, List<string> actions, List<string> queries, int? exceptionalBindType = null)
+    {
+        var p = new Container();
+        p["EventMemberCreateMethod"] = new ContainerItem { Int = 0 };
+        if (exceptionalBindType.HasValue) {
+            p["ExceptionalBindType"] = new ContainerItem { Int = exceptionalBindType.Value };
+        }
+        p["IsBindNearestActor"] = new ContainerItem { Bool = false };
+        p["IsGrounding"] = new ContainerItem { Bool = false };
+        p["IsWorld"] = new ContainerItem { Bool = false };
+        p["UseEventAS"] = new ContainerItem { String = "" };
+        p["UseEventModelAnime"] = new ContainerItem { String = "" };
+
+        return new Actor {
+            Name = name,
+            SecondaryName = "",
+            ArgumentName = "",
+            EntryPointIndex = -1,
+            CutNumber = 1,
+            Actions = actions,
+            Queries = queries,
+            Parameters = p
+        };
+    }
+
+    private static int FindActorIndex(Flowchart fc, string actorName)
+    {
+        for (int i = 0; i < fc.Actors.Count; i++) {
+            if (fc.Actors[i].Name.Equals(actorName, StringComparison.Ordinal)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private static int TrySpliceLeadRollback(BfevFile bfev, string leadKey, string challengeId)
     {
         var fc = bfev.Flowchart;
@@ -1935,22 +2022,102 @@ public static partial class PinwickMergeProvider
                 rbIdx = actor.Actions.Count;
                 actor.Actions.Add("EventTriggerRollbackChallengeStep");
             }
+            int progIdx = actor.Actions.IndexOf("EventTriggerProgressChallengeStep");
+            if (progIdx < 0) {
+                progIdx = actor.Actions.Count;
+                actor.Actions.Add("EventTriggerProgressChallengeStep");
+            }
 
+            int gdActorIdx = FindActorIndex(fc, "GameDataActor");
+            if (gdActorIdx < 0) {
+                gdActorIdx = fc.Actors.Count;
+                fc.Actors.Add(CreateBfevActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool"]));
+            }
+            var gdActor = fc.Actors[gdActorIdx];
+            int gdSetIdx = gdActor.Actions.IndexOf("EventTriggerSetGameDataBool");
+            if (gdSetIdx < 0) { gdSetIdx = gdActor.Actions.Count; gdActor.Actions.Add("EventTriggerSetGameDataBool"); }
+            int gdQryIdx = gdActor.Queries.IndexOf("EventQueryIsGameDataBool");
+            if (gdQryIdx < 0) { gdQryIdx = gdActor.Queries.Count; gdActor.Queries.Add("EventQueryIsGameDataBool"); }
+
+            int esActorIdx = FindActorIndex(fc, "EventSystemActor");
+            if (esActorIdx < 0) {
+                esActorIdx = fc.Actors.Count;
+                fc.Actors.Add(CreateBfevActor("EventSystemActor", ["EventWait"], []));
+            }
+            var esActor = fc.Actors[esActorIdx];
+            int esWaitIdx = esActor.Actions.IndexOf("EventWait");
+            if (esWaitIdx < 0) { esWaitIdx = esActor.Actions.Count; esActor.Actions.Add("EventWait"); }
+
+            short origNext = actEv.NextEventIndex;
+
+            // 1. Silent rollback to Ready (removes Pinwick lead from Adventure Log with zero Completed clutter)
             var rbParams = new Container();
             rbParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
             rbParams["ChallengeStep"] = new ContainerItem { String = "Ready" };
             rbParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = true };
             rbParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
-
-            short newIdx = (short)fc.Events.Count;
-            var rbEv = new ActionEvent($"CC_HO_Clear_{leadKey}_{spliced}") {
+            short rbEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_Clear_{leadKey}_{spliced}") {
                 ActorIndex = actEv.ActorIndex,
                 ActorActionIndex = (short)rbIdx,
                 Parameters = rbParams,
-                NextEventIndex = actEv.NextEventIndex
+                NextEventIndex = origNext
+            });
+
+            // 2. Unset Marked flag -> silent rollback
+            var unsetParams = new Container();
+            unsetParams["GameDataName"] = new ContainerItem { String = MarkedFlag(leadKey) };
+            unsetParams["Index"] = new ContainerItem { Int = -1 };
+            unsetParams["Value"] = new ContainerItem { Bool = false };
+            short unsetEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_Unmark_{leadKey}_{spliced}") {
+                ActorIndex = (short)gdActorIdx,
+                ActorActionIndex = (short)gdSetIdx,
+                Parameters = unsetParams,
+                NextEventIndex = rbEvIdx
+            });
+
+            // 3. Brief 60-frame wait (~2.0 s) so the native Complete banner displays cleanly before silent removal
+            var waitParams = new Container();
+            waitParams["Frames"] = new ContainerItem { Int = 60 };
+            waitParams["IsWaitEnd"] = new ContainerItem { Bool = true };
+            short waitEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_BannerWait_{leadKey}_{spliced}") {
+                ActorIndex = (short)esActorIdx,
+                ActorActionIndex = (short)esWaitIdx,
+                Parameters = waitParams,
+                NextEventIndex = unsetEvIdx
+            });
+
+            // 4. Fire brief native Complete banner before silent rollback
+            var compParams = new Container();
+            compParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
+            compParams["StepName"] = new ContainerItem { String = "Complete" };
+            compParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = false };
+            compParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
+            short compEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_CompleteBanner_{leadKey}_{spliced}") {
+                ActorIndex = actEv.ActorIndex,
+                ActorActionIndex = (short)progIdx,
+                Parameters = compParams,
+                NextEventIndex = waitEvIdx
+            });
+
+            // 5. Gate banner on MarkedFlag == True so players who found the quest without Pinwick get no stray toast
+            var qryParams = new Container();
+            qryParams["GameDataName"] = new ContainerItem { String = MarkedFlag(leadKey) };
+            qryParams["Index"] = new ContainerItem { Int = -1 };
+            short qryEvIdx = (short)fc.Events.Count;
+            var swEv = new SwitchEvent($"CC_HO_WasMarked_{leadKey}_{spliced}") {
+                ActorIndex = (short)gdActorIdx,
+                ActorQueryIndex = (short)gdQryIdx,
+                Parameters = qryParams
             };
-            fc.Events.Add(rbEv);
-            actEv.NextEventIndex = newIdx;
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(0, (ushort)compEvIdx)); // True -> Complete banner -> wait -> unmark -> rollback
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(1, (ushort)rbEvIdx));   // False -> silent rollback only
+            fc.Events.Add(swEv);
+
+            actEv.NextEventIndex = qryEvIdx;
             spliced++;
         }
 

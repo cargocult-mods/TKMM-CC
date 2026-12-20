@@ -39,8 +39,11 @@
     ]
   },
   "messages": {
+    "Deck_Root": [
+      "{Normal}Want the full rundown, or a group?"
+    ],
     "Deck_Top": [
-      "{Normal}Which sheet would you like to see?"
+      "{Normal}Which group would you like to see?"
     ],
     "Pick": [
       "{~Normal}Which note caught your eye?"
@@ -60,23 +63,15 @@
     ],
     "AlreadyMarked": [
       "{Normal}That one's already on your map."
-    ],
-    "ClearAsk": [
-      "{Thinking:QuestionNormal}Rub out all my marks from your map?"
-    ],
-    "Cleared": [
-      "{Normal:Ease_00}All clean. Ask me anytime if",
-      "you want them back."
     ]
   },
   "choices": {
+    "280": "Tell me everything.",
+    "281": "Tell me about...",
     "291": "Leave.",
     "300": "Mark all of these.",
     "301": "Let me choose.",
-    "290": "Erase your marks.",
     "302": "Back.",
-    "310": "Rub them out.",
-    "311": "Leave them.",
     "320": "Mark this one.",
     "900": "Turn the page.",
     "901": "Back."
