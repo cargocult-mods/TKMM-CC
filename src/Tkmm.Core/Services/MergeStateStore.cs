@@ -13,6 +13,7 @@ public enum PendingMergeReason
 {
     None,
     New,
+    ChangedSinceLastMerge,
     VersionUpdated,
     ContentUpdated,
     OptionsChanged
@@ -22,31 +23,44 @@ public sealed record PendingMergeStatus(
     Ulid ModId,
     PendingMergeReason Reason,
     string? PreviousVersion,
-    string? CurrentVersion)
+    string? CurrentVersion,
+    bool IsChecked = true)
 {
     public bool IsPending => Reason is not PendingMergeReason.None;
 
-    public string TooltipText => Reason switch {
-        PendingMergeReason.New => "Not yet merged (new in stack)",
-        PendingMergeReason.VersionUpdated => FormatVersionUpdate(PreviousVersion, CurrentVersion),
-        PendingMergeReason.ContentUpdated => "Not yet merged (mod files updated)",
-        PendingMergeReason.OptionsChanged => "Not yet merged (options changed)",
-        _ => string.Empty
-    };
+    public string TooltipText => IsChecked
+        ? Reason switch {
+            PendingMergeReason.New => "Not yet merged (new in stack)",
+            PendingMergeReason.ChangedSinceLastMerge => "Not yet merged (changed since last merge)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Not yet merged", PreviousVersion, CurrentVersion, suffix: null),
+            PendingMergeReason.ContentUpdated => "Not yet merged (mod files updated)",
+            PendingMergeReason.OptionsChanged => "Not yet merged (options changed)",
+            _ => string.Empty
+        }
+        : Reason switch {
+            PendingMergeReason.New => "Never merged (unchecked)",
+            PendingMergeReason.ChangedSinceLastMerge => "Unmerged change since last merge (unchecked)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Unmerged update", PreviousVersion, CurrentVersion, suffix: ", unchecked"),
+            PendingMergeReason.ContentUpdated => "Unmerged update (mod files updated, unchecked)",
+            PendingMergeReason.OptionsChanged => "Unmerged change (options changed, unchecked)",
+            _ => string.Empty
+        };
 
-    private static string FormatVersionUpdate(string? oldVer, string? newVer)
+    private static string FormatVersionUpdate(string prefix, string? oldVer, string? newVer, string? suffix)
     {
         var oldLabel = NormalizeVersionLabel(oldVer);
         var newLabel = NormalizeVersionLabel(newVer);
+        var tail = suffix ?? string.Empty;
+
         if (oldLabel is not null && newLabel is not null && !oldLabel.Equals(newLabel, StringComparison.OrdinalIgnoreCase)) {
-            return $"Not yet merged (updated: {oldLabel} -> {newLabel})";
+            return $"{prefix} ({oldLabel} -> {newLabel}{tail})";
         }
 
         if (newLabel is not null) {
-            return $"Not yet merged (updated to {newLabel})";
+            return $"{prefix} ({newLabel}{tail})";
         }
 
-        return "Not yet merged (updated)";
+        return string.IsNullOrEmpty(tail) ? $"{prefix} (updated)" : $"{prefix} (updated{tail})";
     }
 
     private static string? NormalizeVersionLabel(string? version)
@@ -74,12 +88,15 @@ public sealed class MergedModSnapshot
 public sealed class OutputMergeSnapshot
 {
     public DateTime MergedAtUtc { get; set; }
+    public bool IsSeededBaseline { get; set; }
     public Dictionary<string, MergedModSnapshot> MergedMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 public sealed class MergeStateData
 {
     public Dictionary<string, OutputMergeSnapshot> Outputs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, MergedModSnapshot> EverMergedMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public bool EverMergedInitialized { get; set; }
 }
 
 [JsonSerializable(typeof(MergeStateData))]
@@ -87,8 +104,8 @@ public sealed class MergeStateData
 internal partial class MergeStateJsonContext : JsonSerializerContext;
 
 /// <summary>
-/// Persists the last merged mod set per merge output folder in .data2/merge-state.json
-/// without modifying TkSharp's state.db schema.
+/// Persists the last merged mod set per merge output folder (and per-mod ever-merged history
+/// for unchecked "radar" mods) in .data2/merge-state.json without modifying TkSharp's state.db schema.
 /// </summary>
 public sealed class MergeStateStore
 {
@@ -130,11 +147,16 @@ public sealed class MergeStateStore
                 }
 
                 _contentSignatureCache.Remove(profileMod.Mod.Id);
-                mergedMods[profileMod.Mod.Id.ToString()] = BuildSnapshotUnsafe(profileMod);
+                var snap = BuildSnapshotUnsafe(profileMod);
+                var modKey = profileMod.Mod.Id.ToString();
+                mergedMods[modKey] = snap;
+                _data.EverMergedMods[modKey] = snap;
             }
 
+            _data.EverMergedInitialized = true;
             _data.Outputs[outputKey] = new OutputMergeSnapshot {
                 MergedAtUtc = DateTime.UtcNow,
+                IsSeededBaseline = false,
                 MergedMods = mergedMods
             };
 
@@ -157,32 +179,72 @@ public sealed class MergeStateStore
                 outputSnapshot = SeedBaselineIfOutputExistsUnsafe(profile, outputPath, outputKey);
             }
 
-            foreach (var profileMod in profile.Mods) {
-                if (!profileMod.IsEnabled) {
-                    continue;
-                }
+            if (!_data.EverMergedInitialized && outputSnapshot is not null) {
+                InitializeEverMergedBaselineUnsafe(profile, outputSnapshot);
+            }
 
+            foreach (var profileMod in profile.Mods) {
                 var mod = profileMod.Mod;
                 var modKey = mod.Id.ToString();
 
-                if (outputSnapshot is null || !outputSnapshot.MergedMods.TryGetValue(modKey, out var merged)) {
-                    result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.New, null, mod.Version);
-                    continue;
-                }
+                if (profileMod.IsEnabled) {
+                    if (outputSnapshot is null || !outputSnapshot.MergedMods.TryGetValue(modKey, out var merged)) {
+                        var reason = outputSnapshot?.IsSeededBaseline == true
+                            ? PendingMergeReason.ChangedSinceLastMerge
+                            : PendingMergeReason.New;
+                        string? prevVersion = null;
 
-                var current = BuildSnapshotUnsafe(profileMod);
-                if (!string.Equals(merged.Version, current.Version, StringComparison.OrdinalIgnoreCase)) {
-                    result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.VersionUpdated, merged.Version, current.Version);
-                    continue;
-                }
+                        if (_data.EverMergedMods.TryGetValue(modKey, out var everSnap)) {
+                            var cur = BuildSnapshotUnsafe(profileMod);
+                            if (!string.Equals(everSnap.Version, cur.Version, StringComparison.OrdinalIgnoreCase)) {
+                                reason = PendingMergeReason.VersionUpdated;
+                                prevVersion = everSnap.Version;
+                            }
+                        }
 
-                if (!string.Equals(merged.ContentSignature, current.ContentSignature, StringComparison.Ordinal)) {
-                    result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.ContentUpdated, merged.Version, current.Version);
-                    continue;
-                }
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, reason, prevVersion, mod.Version, IsChecked: true);
+                        continue;
+                    }
 
-                if (!string.Equals(merged.OptionsSignature, current.OptionsSignature, StringComparison.Ordinal)) {
-                    result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.OptionsChanged, merged.Version, current.Version);
+                    var current = BuildSnapshotUnsafe(profileMod);
+                    if (!string.Equals(merged.Version, current.Version, StringComparison.OrdinalIgnoreCase)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.VersionUpdated, merged.Version, current.Version, IsChecked: true);
+                        continue;
+                    }
+
+                    if (!string.Equals(merged.ContentSignature, current.ContentSignature, StringComparison.Ordinal)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.ContentUpdated, merged.Version, current.Version, IsChecked: true);
+                        continue;
+                    }
+
+                    if (!string.Equals(merged.OptionsSignature, current.OptionsSignature, StringComparison.Ordinal)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.OptionsChanged, merged.Version, current.Version, IsChecked: true);
+                    }
+                }
+                else {
+                    // Unchecked "radar" mod: dim indicator only if never merged or changed since the last time it was merged.
+                    if (!_data.EverMergedMods.TryGetValue(modKey, out var everMerged)) {
+                        var reason = outputSnapshot is not null
+                            ? PendingMergeReason.ChangedSinceLastMerge
+                            : PendingMergeReason.New;
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, reason, null, mod.Version, IsChecked: false);
+                        continue;
+                    }
+
+                    var current = BuildSnapshotUnsafe(profileMod);
+                    if (!string.Equals(everMerged.Version, current.Version, StringComparison.OrdinalIgnoreCase)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.VersionUpdated, everMerged.Version, current.Version, IsChecked: false);
+                        continue;
+                    }
+
+                    if (!string.Equals(everMerged.ContentSignature, current.ContentSignature, StringComparison.Ordinal)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.ContentUpdated, everMerged.Version, current.Version, IsChecked: false);
+                        continue;
+                    }
+
+                    if (!string.Equals(everMerged.OptionsSignature, current.OptionsSignature, StringComparison.Ordinal)) {
+                        result[mod.Id] = new PendingMergeStatus(mod.Id, PendingMergeReason.OptionsChanged, everMerged.Version, current.Version, IsChecked: false);
+                    }
                 }
             }
         }
@@ -198,13 +260,55 @@ public sealed class MergeStateStore
         }
 
         // Existing user upgrading to a build with merge tracking:
-        // treat currently enabled mods whose stored files predate the existing merged output as already merged,
+        // treat mods whose stored files predate the existing merged output as already seen/merged,
         // while still flagging any mod installed or updated after that last merge.
         var cutoffUtc = lastOutputWriteUtc.Value.AddSeconds(5);
         var seededMods = new Dictionary<string, MergedModSnapshot>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var profileMod in profile.Mods) {
-            if (!profileMod.IsEnabled) {
+            var modWriteUtc = TryGetModFolderWriteTimeUtc(profileMod.Mod.Id);
+            if (modWriteUtc is not null && modWriteUtc.Value > cutoffUtc) {
+                continue;
+            }
+
+            var snap = BuildSnapshotUnsafe(profileMod);
+            var modKey = profileMod.Mod.Id.ToString();
+            if (profileMod.IsEnabled) {
+                seededMods[modKey] = snap;
+            }
+
+            _data.EverMergedMods.TryAdd(modKey, snap);
+        }
+
+        var snapshot = new OutputMergeSnapshot {
+            MergedAtUtc = lastOutputWriteUtc.Value,
+            IsSeededBaseline = true,
+            MergedMods = seededMods
+        };
+
+        _data.Outputs[outputKey] = snapshot;
+        _data.EverMergedInitialized = true;
+        SaveUnsafe();
+        return snapshot;
+    }
+
+    private void InitializeEverMergedBaselineUnsafe(TkProfile profile, OutputMergeSnapshot outputSnapshot)
+    {
+        // One-time upgrade path from earlier merge-state.json files that lacked EverMergedMods.
+        foreach (var outSnap in _data.Outputs.Values) {
+            foreach (var (modKey, modSnap) in outSnap.MergedMods) {
+                _data.EverMergedMods.TryAdd(modKey, modSnap);
+            }
+        }
+
+        var cutoffUtc = outputSnapshot.MergedAtUtc.AddSeconds(5);
+        foreach (var profileMod in profile.Mods) {
+            if (profileMod.IsEnabled) {
+                continue;
+            }
+
+            var modKey = profileMod.Mod.Id.ToString();
+            if (_data.EverMergedMods.ContainsKey(modKey)) {
                 continue;
             }
 
@@ -213,17 +317,11 @@ public sealed class MergeStateStore
                 continue;
             }
 
-            seededMods[profileMod.Mod.Id.ToString()] = BuildSnapshotUnsafe(profileMod);
+            _data.EverMergedMods[modKey] = BuildSnapshotUnsafe(profileMod);
         }
 
-        var snapshot = new OutputMergeSnapshot {
-            MergedAtUtc = lastOutputWriteUtc.Value,
-            MergedMods = seededMods
-        };
-
-        _data.Outputs[outputKey] = snapshot;
+        _data.EverMergedInitialized = true;
         SaveUnsafe();
-        return snapshot;
     }
 
     private MergedModSnapshot BuildSnapshotUnsafe(TkProfileMod profileMod)

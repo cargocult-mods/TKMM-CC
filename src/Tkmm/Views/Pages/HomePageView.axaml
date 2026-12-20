@@ -348,13 +348,19 @@
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
                                     </Border.IsVisible>
+                                    <Border.Opacity>
+                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.Opacity}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Border.Opacity>
                                     <ToolTip.Tip>
                                         <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.Tooltip}">
                                             <Binding Path="Mod.Id" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
                                     </ToolTip.Tip>
-                                    <pi:Icon FontSize="12" Foreground="#4cc2ff" Value="fa-solid fa-code-merge" />
+                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-exclamation" />
                                 </Border>
                                 <Border Grid.Column="2"
                                         VerticalAlignment="Center"
