@@ -10,6 +10,8 @@ public static class PendingMergeBadgeConverter
 
     public static readonly IMultiValueConverter Tooltip = new PendingTooltipConverter();
 
+    public static readonly IMultiValueConverter Opacity = new PendingOpacityConverter();
+
     private sealed class IsPendingConverter : IMultiValueConverter
     {
         public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
@@ -28,6 +30,19 @@ public static class PendingMergeBadgeConverter
             }
 
             return null;
+        }
+    }
+
+    private sealed class PendingOpacityConverter : IMultiValueConverter
+    {
+        public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
+        {
+            if (values.Count > 0 && values[0] is Ulid id
+                && PendingMergeTracker.Shared.TryGetStatus(id, out var status) && status is not null) {
+                return status.IsChecked ? 1.0 : 0.42;
+            }
+
+            return 1.0;
         }
     }
 }
