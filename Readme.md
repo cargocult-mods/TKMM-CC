@@ -57,9 +57,9 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - Available as a standalone upstream-ready branch: [`feature/local-mod-update-scanner`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/local-mod-update-scanner).
 
 ### 6. Pending-Merge Indicator (`feature/pending-merge-indicator`)
-- Tracks the last merged mod set per merge output folder in `.data2/merge-state.json` (zero changes to `state.db`).
-- Displays a cyan merge badge next to any enabled mod that is new in the stack, updated (version bump or same-version file change), or has changed `.tkcl` sub-options since your last **Merge**, with an explanatory hover tooltip.
-- Seeds a clean first-run baseline against your existing merged output timestamps and clears all badges automatically once **Merge** succeeds.
+- Tracks both the active merged output and per-mod ever-merged history in `.data2/merge-state.json` (zero changes to `state.db`).
+- Displays a bright cyan exclamation badge next to any checked mod that is new, updated (version bump or same-version file change), or has changed `.tkcl` sub-options since your last **Merge**, and a dimmed badge next to unchecked "radar" mods that have never been merged or were updated since you last merged them.
+- Seeds a clean first-run baseline against your existing merged output timestamps and clears checked badges automatically once **Merge** succeeds.
 - Available as a standalone upstream-ready branch: [`feature/pending-merge-indicator`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/pending-merge-indicator).
 
 ---
