@@ -21,6 +21,10 @@ public partial class HomePageViewModel : ObservableObject
 
     public static LocalModUpdateTracker UpdateTracker => LocalModUpdateTracker.Shared;
 
+    public static PendingMergeTracker MergeTracker => PendingMergeTracker.Shared;
+
+    private static bool _mergeTrackerWired;
+
     public Config Config => Config.Shared;
 
 #if SWITCH
@@ -35,6 +39,16 @@ public partial class HomePageViewModel : ObservableObject
 
     public HomePageViewModel()
     {
+        if (!_mergeTrackerWired) {
+            _mergeTrackerWired = true;
+            PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
+            TkProfile.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
+            ModManager.PropertyChanged += static (_, e) => {
+                if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
+                    PendingMergeTracker.Shared.Refresh();
+                }
+            };
+        }
 #if RELEASE
         _ = Dispatcher.UIThread.InvokeAsync(async () => await SystemActions.CheckForUpdates(isUserInvoked: false));
 #endif
@@ -43,6 +57,11 @@ public partial class HomePageViewModel : ObservableObject
         }
 #if !SWITCH
         Config.PropertyChanged += (_, e) => {
+            if (e.PropertyName is nameof(Config.MergeOutput)) {
+                PendingMergeTracker.Shared.Refresh();
+                return;
+            }
+
             if (e.PropertyName is not nameof(Config.TkmmMode)) {
                 return;
             }
@@ -52,6 +71,7 @@ public partial class HomePageViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowApplyDropDown));
         };
 #endif
+        PendingMergeTracker.Shared.Refresh();
     }
 
     [RelayCommand]

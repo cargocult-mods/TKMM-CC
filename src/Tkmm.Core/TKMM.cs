@@ -88,6 +88,7 @@ public static class TKMM
         }
 
         ModManager.Import(mod, profile);
+        PendingMergeTracker.Shared.InvalidateAndRefresh(mod.Id, profile ?? ModManager.CurrentProfile);
 
 #if !SWITCH
         if (ModHasRomfsLiteExFlag(mod)) {
@@ -129,6 +130,9 @@ public static class TKMM
 
             await merger.MergeAsync(GetMergeTargets(profile, tkRom, locales), ct).ConfigureAwait(false);
             await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
+
+            MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
+            PendingMergeTracker.Shared.Refresh(profile, mergeOutput);
 
             var delta = Stopwatch.GetElapsedTime(startTime);
             TkLog.Instance.LogInformation("Elapsed time: {TotalMilliseconds}ms", delta.TotalMilliseconds);
