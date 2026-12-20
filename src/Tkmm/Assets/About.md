@@ -10,6 +10,7 @@ Version `@@version@@` - [TKMM-CC on GitHub](https://github.com/cargocult-mods/TK
 - **Resizable Mod List:** Draggable splitter between the mod details pane and mod list with saved width proportions.
 - **Mod Version Display:** Hover tooltips showing internal `.tkcl` versions plus an optional inline `[vX]` mod-list suffix toggle in Settings.
 - **Local Mod Update Scanner:** Remembers local mod source folders, checks for newer builds on startup or on demand, and lets you update one mod or pick a batch cleanly.
+- **Pending-Merge Indicator:** Shows a cyan merge badge next to enabled mods that are new, updated, or have changed options since your last Merge.
 
 ***
 
