@@ -248,18 +248,67 @@
                                                                       IsHitTestVisible="{Binding CanChangeState}"
                                                                       HorizontalContentAlignment="Stretch"
                                                                       ToolTip.HorizontalOffset="8">
-                                                            <Grid ColumnDefinitions="*,Auto">
+                                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                                                                 <TextBlock HorizontalAlignment="Stretch"
+                                                                           VerticalAlignment="Center"
                                                                            Margin="3,0,0,0"
                                                                            Background="Transparent"
                                                                            Text="{Binding Name}" />
-                                                                <Button IsHitTestVisible="False" Grid.Column="1"
+                                                                <Border Grid.Column="1"
+                                                                        VerticalAlignment="Center"
+                                                                        Padding="2" Margin="4,0,0,0"
+                                                                        Background="Transparent">
+                                                                    <Border.IsVisible>
+                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionHasWarning}">
+                                                                            <Binding />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </Border.IsVisible>
+                                                                    <Border.Opacity>
+                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionOpacity}">
+                                                                            <Binding />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </Border.Opacity>
+                                                                    <ToolTip.Tip>
+                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionTooltip}">
+                                                                            <Binding />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </ToolTip.Tip>
+                                                                    <pi:Icon FontSize="13" Foreground="#f85149" Value="fa-solid fa-triangle-exclamation" />
+                                                                </Border>
+                                                                <Border Grid.Column="2"
+                                                                        VerticalAlignment="Center"
+                                                                        Padding="2" Margin="4,0,0,0"
+                                                                        Background="Transparent">
+                                                                    <Border.IsVisible>
+                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.IsOptionPending}">
+                                                                            <Binding Path="Id" />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </Border.IsVisible>
+                                                                    <Border.Opacity>
+                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.OptionOpacity}">
+                                                                            <Binding Path="Id" />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </Border.Opacity>
+                                                                    <ToolTip.Tip>
+                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.OptionTooltip}">
+                                                                            <Binding Path="Id" />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </ToolTip.Tip>
+                                                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-exclamation" />
+                                                                </Border>
+                                                                <Button IsHitTestVisible="False" Grid.Column="3"
                                                                         Margin="5,0,0,0" Padding="1"
                                                                         IsVisible="{Binding !IsEnabled}"
                                                                         IsEnabled="True">
                                                                     <pi:Icon Value="fa-regular fa-ban" />
                                                                 </Button>
-                                                                <Button IsHitTestVisible="False" Grid.Column="1"
+                                                                <Button IsHitTestVisible="False" Grid.Column="3"
                                                                         Margin="5,0,0,0" Padding="1"
                                                                         IsVisible="{Binding IsEnabled}"
                                                                         IsEnabled="True">
@@ -324,7 +373,7 @@
                          ToolTip.Tip="Mods">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
-                            <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                            <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuItem Header="{ext:Locale Menu_ModCheckUpdate}"
@@ -421,6 +470,30 @@
                                 </Border>
                                 <Border Grid.Column="4"
                                         VerticalAlignment="Center"
+                                        Padding="2" Margin="4,0,0,0"
+                                        Background="Transparent">
+                                    <Border.IsVisible>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModHasWarning}">
+                                            <Binding />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Border.IsVisible>
+                                    <Border.Opacity>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModOpacity}">
+                                            <Binding />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Border.Opacity>
+                                    <ToolTip.Tip>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModTooltip}">
+                                            <Binding />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToolTip.Tip>
+                                    <pi:Icon FontSize="13" Foreground="#f85149" Value="fa-solid fa-triangle-exclamation" />
+                                </Border>
+                                <Border Grid.Column="5"
+                                        VerticalAlignment="Center"
                                         IsVisible="{Binding Mod.HasSLink}"
                                         Padding="3" Margin="3,0,0,0"
                                         Opacity="0.6" CornerRadius="5"
@@ -429,7 +502,7 @@
                                     <TextBlock FontSize="8" FontWeight="Bold"
                                                Text="slnk" Foreground="#292206" />
                                 </Border>
-                                <Border Grid.Column="5"
+                                <Border Grid.Column="6"
                                         VerticalAlignment="Center"
                                         IsVisible="{Binding Mod.HasELink}"
                                         Padding="3" Margin="3,0,0,0"
@@ -439,7 +512,7 @@
                                     <TextBlock FontSize="8" FontWeight="Bold"
                                                Text="elnk" Foreground="#000102" />
                                 </Border>
-                                <ToggleButton Grid.Column="6"
+                                <ToggleButton Grid.Column="7"
                                               Height="20"
                                               Margin="5,0,0,0"
                                               Padding="3,1"
@@ -454,7 +527,7 @@
                                         </StackPanel>
                                     </ToggleButton.Content>
                                 </ToggleButton>
-                                <CheckBox Grid.Column="7"
+                                <CheckBox Grid.Column="8"
                                           Width="20"
                                           Height="20"
                                           Margin="5,0,0,0"
