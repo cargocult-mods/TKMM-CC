@@ -51,6 +51,14 @@
     "All": [
       "{Normal:Understand_00}I'll mark each one as we go."
     ],
+    "AllAlreadyHave": [
+      "{Normal:Ease_00}You already have all of my leads on",
+      "your map. Nothing new to ink today."
+    ],
+    "GroupAlreadyHave": [
+      "{Normal:Ease_00}You already have every lead in that",
+      "bunch on your map."
+    ],
     "AllDone": [
       "{Normal:Ease_00}Those are all on your map now."
     ],

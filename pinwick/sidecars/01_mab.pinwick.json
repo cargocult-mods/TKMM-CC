@@ -28,5 +28,8 @@
   ],
   "journal": "Road surveyor Corran camps west of Mabe\nVillage Ruins in Hyrule Field. Every night,\nthick mist settles over the ruined village.",
   "challenge_id": "CC_Mabe10_Haunting",
-  "match_mod": "Quest - The Haunting of Mabe Village"
+  "match_mod": "Quest - The Haunting of Mabe Village",
+  "debug_flags": [
+    { "label": "Hood Covenant", "flag": "CC_Hood.Covenant" }
+  ]
 }

@@ -28,5 +28,8 @@
   ],
   "journal": "A Gerudo courier reported a small hooded\nstone statue buried inside the spring cave\nat Oasis Source, far from the Depths.",
   "challenge_id": "CC_TDOHS2_GanondorfImprints",
-  "match_mod": "TDOH Slice 2 - Ganondorf Imprints"
+  "match_mod": "TDOH Slice 2 - Ganondorf Imprints",
+  "debug_flags": [
+    { "label": "Hood Covenant", "flag": "CC_Hood.Covenant" }
+  ]
 }

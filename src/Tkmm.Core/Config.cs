@@ -241,6 +241,13 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Merging")]
     private bool _enablePinwick = true;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_EnablePinwickDebug",
+        Description = "Config_EnablePinwickDebugDescription",
+        Group = "ConfigSection_Merging")]
+    private bool _enablePinwickDebug;
+
 #if !SWITCH
     [ObservableProperty]
     [property: Config(

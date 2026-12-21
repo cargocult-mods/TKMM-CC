@@ -28,5 +28,8 @@
   ],
   "journal": "Two miners sketched the Great Abandoned\nCentral Mine. Only the one wearing a hood\nagainst gloom saw blue firelight and heard\nvoices gathering by the hearth.",
   "challenge_id": "CC_TDOHGT_PlazaThatRemembered",
-  "match_mod": "TDOH Great Central Mine Ghost Town Hub"
+  "match_mod": "TDOH Great Central Mine Ghost Town Hub",
+  "debug_flags": [
+    { "label": "Hood Covenant", "flag": "CC_Hood.Covenant" }
+  ]
 }

@@ -267,7 +267,14 @@ public static class TKMM
             var pinwickRootDir = Path.Combine(BaseDirectory, "pinwick");
             var legacySidecarFolder = Path.Combine(BaseDirectory, "pinwick-sidecars");
             var targetLocales = locales ?? [Config.Shared.GameLanguage];
-            if (PinwickMergeProvider.CreatePinwickChangelog(profile, ModManager.ModsFolderPath, targetLocales, tkRom, legacySidecarFolder, pinwickRootDir) is { } pinwickChangelog)
+            if (PinwickMergeProvider.CreatePinwickChangelog(
+                profile,
+                ModManager.ModsFolderPath,
+                targetLocales,
+                tkRom,
+                legacySidecarFolder,
+                pinwickRootDir,
+                enableDebug: Config.Shared.EnablePinwickDebug) is { } pinwickChangelog)
             {
                 targets = targets.Append(pinwickChangelog);
             }

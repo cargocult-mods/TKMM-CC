@@ -86,6 +86,12 @@ public static partial class PinwickMergeProvider
     [GeneratedRegex(@"\s+v\d+[a-z]?.*$", RegexOptions.IgnoreCase)]
     private static partial Regex ModVersionSuffixRegex();
 
+    private sealed class DebugFlagSpec
+    {
+        public required string Label { get; init; }
+        public required List<(string Flag, bool? Value)> Flags { get; init; }
+    }
+
     private sealed class ManifestEntry
     {
         public required string Id { get; init; }
@@ -105,6 +111,7 @@ public static partial class PinwickMergeProvider
         public List<string> ClearFlags { get; init; } = [];
         public bool ClearRequireAll { get; init; }
         public bool KeepOpen { get; init; }
+        public List<DebugFlagSpec> DebugFlags { get; init; } = [];
         public string? MatchMod { get; init; }
         public string? ModZip { get; init; }
     }
@@ -126,6 +133,7 @@ public static partial class PinwickMergeProvider
         public List<string> ClearFlags { get; init; } = [];
         public bool ClearRequireAll { get; init; }
         public bool KeepOpen { get; init; }
+        public List<DebugFlagSpec> DebugFlags { get; init; } = [];
         public bool HasBoolExp => !KeepOpen && (StepEnumHash.HasValue || ClearFlags.Count > 0);
         public bool UseForceProgress => !KeepOpen && ClearFlags.Count > 0;
         public List<TkChangelog> SourceChangelogs { get; init; } = [];
@@ -150,7 +158,8 @@ public static partial class PinwickMergeProvider
         string[] locales,
         ITkRom tkRom,
         string? sidecarFolderPath = null,
-        string? pinwickRootDir = null)
+        string? pinwickRootDir = null,
+        bool enableDebug = false)
     {
         try {
             var enabledMods = profile.Mods
@@ -191,10 +200,10 @@ public static partial class PinwickMergeProvider
             }
 
             TkLog.Instance.LogInformation(
-                "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s): {Leads}",
-                leads.Count, string.Join(", ", leads.Select(static l => l.Key)));
+                "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s) (debug={Debug}): {Leads}",
+                leads.Count, enableDebug, string.Join(", ", leads.Select(static l => l.Key)));
 
-            return BuildPinwickChangelog(leads, targetLocales, tkRom, pinwickRootDir);
+            return BuildPinwickChangelog(leads, targetLocales, tkRom, pinwickRootDir, enableDebug);
         }
         catch (Exception ex) {
             TkLog.Instance.LogError(ex, "[Pinwick] Failed to build dynamic Pinwick changelog; continuing merge without auto-Pinwick.");
@@ -379,6 +388,7 @@ public static partial class PinwickMergeProvider
                 ClearFlags = entry.ClearFlags,
                 ClearRequireAll = entry.ClearRequireAll,
                 KeepOpen = entry.KeepOpen,
+                DebugFlags = entry.DebugFlags,
                 SourceChangelogs = changelogs
             });
         }
@@ -733,6 +743,8 @@ public static partial class PinwickMergeProvider
         bool keepOpen = string.Equals(closeMode, "keep_open", StringComparison.OrdinalIgnoreCase)
             || string.Equals(closeMode, "perpetual", StringComparison.OrdinalIgnoreCase);
 
+        var debugFlags = ParseDebugFlags(el, $"{source}:{id}:debug_flags");
+
         return new ManifestEntry {
             Id = id,
             Kind = kind,
@@ -751,9 +763,71 @@ public static partial class PinwickMergeProvider
             ClearFlags = clearFlags,
             ClearRequireAll = clearRequireAll,
             KeepOpen = keepOpen,
+            DebugFlags = debugFlags,
             MatchMod = GetOptionalString(el, "match_mod"),
             ModZip = GetOptionalString(el, "mod_zip")
         };
+    }
+
+    private static List<DebugFlagSpec> ParseDebugFlags(JsonElement el, string where)
+    {
+        List<DebugFlagSpec> result = [];
+        if (!el.TryGetProperty("debug_flags", out var arrEl) || arrEl.ValueKind != JsonValueKind.Array) {
+            return result;
+        }
+
+        int idx = 0;
+        foreach (var item in arrEl.EnumerateArray()) {
+            idx++;
+            if (item.ValueKind != JsonValueKind.Object) {
+                continue;
+            }
+
+            var lbl = GetOptionalString(item, "label")?
+                .Replace("*", string.Empty)
+                .Replace("{", string.Empty)
+                .Replace("}", string.Empty)
+                .Trim();
+            if (string.IsNullOrEmpty(lbl)) {
+                continue;
+            }
+            if (lbl.Length > ChoiceMax) {
+                lbl = lbl[..ChoiceMax].TrimEnd();
+            }
+
+            List<(string Flag, bool? Value)> ops = [];
+            if (item.TryGetProperty("flags", out var multiEl) && multiEl.ValueKind == JsonValueKind.Array) {
+                foreach (var fItem in multiEl.EnumerateArray()) {
+                    if (fItem.ValueKind == JsonValueKind.String) {
+                        var fn = fItem.GetString()?.Trim();
+                        if (!string.IsNullOrEmpty(fn)) ops.Add((fn, true));
+                    }
+                    else if (fItem.ValueKind == JsonValueKind.Object) {
+                        var fn = GetOptionalString(fItem, "flag")?.Trim();
+                        if (string.IsNullOrEmpty(fn)) continue;
+                        bool? val = fItem.TryGetProperty("value", out var vEl) && (vEl.ValueKind == JsonValueKind.True || vEl.ValueKind == JsonValueKind.False)
+                            ? vEl.GetBoolean()
+                            : true;
+                        ops.Add((fn, val));
+                    }
+                }
+            }
+            else {
+                var singleFlag = GetOptionalString(item, "flag")?.Trim();
+                if (!string.IsNullOrEmpty(singleFlag)) {
+                    bool? val = item.TryGetProperty("value", out var vEl) && (vEl.ValueKind == JsonValueKind.True || vEl.ValueKind == JsonValueKind.False)
+                        ? vEl.GetBoolean()
+                        : null; // null => interactive ON/OFF toggle
+                    ops.Add((singleFlag, val));
+                }
+            }
+
+            if (ops.Count > 0) {
+                result.Add(new DebugFlagSpec { Label = lbl, Flags = ops });
+            }
+        }
+
+        return result;
     }
 
     private static void AddStringOrArray(JsonElement el, string prop, List<string> dest, string? prefix)
@@ -1060,14 +1134,15 @@ public static partial class PinwickMergeProvider
 
         private string NextName() => $"Event{_fc.Events.Count}";
 
-        private static Container BuildTalkParams(string label, int[]? choiceLabels)
+        private static Container BuildTalkParams(string label, int[]? choiceLabels, int choiceCancelNo = 0)
         {
             int count = choiceLabels?.Length ?? 0;
             var p = new Container();
             p["ASName"] = new ContainerItem { String = "" };
             p["ChangeMstxtForActor"] = new ContainerItem { Bool = false };
-            // Runtime matrix: ChoiceCancelNo = 0 renders B on the final choice and routes physical B to it
-            p["ChoiceCancelNo"] = new ContainerItem { Int = 0 };
+            // Runtime matrix: ChoiceCancelNo = 0 renders B on the final choice and routes physical B to it;
+            // -1 disables B-cancel (used on Next./DEBUG crumb choices so B doesn't enter DEBUG).
+            p["ChoiceCancelNo"] = new ContainerItem { Int = choiceCancelNo };
             p["ChoiceDefaultNo"] = new ContainerItem { Int = 0 };
             p["ChoiceLabel1"] = new ContainerItem { Int = count >= 1 ? choiceLabels![0] : 0 };
             p["ChoiceLabel2"] = new ContainerItem { Int = count >= 2 ? choiceLabels![1] : 0 };
@@ -1100,14 +1175,14 @@ public static partial class PinwickMergeProvider
             });
         }
 
-        public short Ask(string label, int[] choiceIds)
+        public short Ask(string label, int[] choiceIds, int choiceCancelNo = 0)
         {
             UsedMsgs.Add(label);
             foreach (var c in choiceIds) UsedChoices.Add(c);
             return AddEvent(new ActionEvent(NextName()) {
                 ActorIndex = ActorStarter,
                 ActorActionIndex = ActTalk,
-                Parameters = BuildTalkParams(label, choiceIds),
+                Parameters = BuildTalkParams(label, choiceIds, choiceCancelNo),
                 NextEventIndex = -1
             });
         }
@@ -1229,6 +1304,16 @@ public static partial class PinwickMergeProvider
             return SetBool(MarkedFlag(key), true, progIdx);
         }
 
+        // Debug-enabled crumb choice point: default choice 0 = "Next." (pressing A advances cleanly),
+        // choice 1 = "DEBUG" (unrolls directly into this lead's flag picker, then resumes nextIdx).
+        public short MarkWithDebugCrumb(string key, short nextIdx, short debugEntryIdx)
+        {
+            short askIdx = Ask($"Crumb_{key}", [910, 911], choiceCancelNo: -1);
+            Menu(askIdx, [nextIdx, debugEntryIdx]);
+            short progIdx = Progress(key, "Lead", askIdx, showUi: true);
+            return SetBool(MarkedFlag(key), true, progIdx);
+        }
+
         // Single-pick confirmation: avoids repeating Note_<key> after the player just read it.
         public short MarkSingle(string key, short nextIdx)
         {
@@ -1254,17 +1339,21 @@ public static partial class PinwickMergeProvider
     }
 
     private static (byte[] DeckFlowBytes, byte[] DeckMsbtBytes) BuildDeckFlowAndMsbt(
-        List<CompiledLead> leads, List<SheetGroup> sheets, DialogueOverrides? dialogue = null)
+        List<CompiledLead> leads, List<SheetGroup> sheets, DialogueOverrides? dialogue = null, bool enableDebug = false)
     {
         var msgs = new Dictionary<string, string[]>(StringComparer.Ordinal) {
             ["Deck_Root"] = ["{Normal}Want the full rundown, or a group?"],
             ["Deck_Top"] = ["{Normal}Which group would you like to see?"],
             ["Pick"] = ["{~Normal}Which note caught your eye?"],
             ["All"] = ["{Normal:Understand_00}I'll mark each one as we go."],
+            ["AllAlreadyHave"] = ["{Normal:Ease_00}You already have all of my leads on", "your map. Nothing new to ink today."],
+            ["GroupAlreadyHave"] = ["{Normal:Ease_00}You already have every lead in that", "bunch on your map."],
             ["AllDone"] = ["{Normal:Ease_00}Those are all on your map now."],
             ["Marked"] = ["{Normal:Understand_00}Marked on your map."],
             ["AlreadyBegun"] = ["{Normal:Notice}Looks like you're already onto that.", "No need for my ink there."],
             ["AlreadyMarked"] = ["{Normal}That one's already on your map."],
+            ["Debug_PickLead"] = ["{~Normal}[DEBUG] Pick a lead for flags."],
+            ["Debug_PickFlag"] = ["{~Normal}[DEBUG] Toggle or set a flag."],
         };
 
         var choices = new Dictionary<int, string> {
@@ -1277,6 +1366,9 @@ public static partial class PinwickMergeProvider
             [320] = "Mark this one.",
             [900] = "Turn the page.",
             [901] = "Back.",
+            [910] = "Next.",
+            [911] = "DEBUG",
+            [912] = "Done.",
         };
 
         if (dialogue is not null) {
@@ -1298,46 +1390,184 @@ public static partial class PinwickMergeProvider
             msgs[$"Crumb_{leads[i].Key}"] = leads[i].Crumb;
         }
 
+        var debugLeads = enableDebug
+            ? leads.Where(static l => l.DebugFlags.Count > 0).ToList()
+            : [];
+        bool hasAnyDebug = debugLeads.Count > 0;
+
+        // Pre-allocate choice IDs and confirmation messages for every debug flag
+        var debugFlagChoiceIds = new Dictionary<(string LeadKey, int FlagIdx), int>();
+        int nextDebugChoiceId = 2000;
+        if (hasAnyDebug) {
+            foreach (var lead in debugLeads) {
+                for (int fi = 0; fi < lead.DebugFlags.Count; fi++) {
+                    var df = lead.DebugFlags[fi];
+                    int cid = nextDebugChoiceId++;
+                    debugFlagChoiceIds[(lead.Key, fi)] = cid;
+                    choices[cid] = df.Label;
+
+                    var shortLbl = df.Label.Length <= 22 ? df.Label : df.Label[..22].TrimEnd();
+                    msgs[$"DbgOn_{lead.Key}_{fi}"] = [$"{{Normal}}[DEBUG] {shortLbl}: ON."];
+                    msgs[$"DbgOff_{lead.Key}_{fi}"] = [$"{{Normal}}[DEBUG] {shortLbl}: OFF."];
+                    msgs[$"DbgSet_{lead.Key}_{fi}"] = [$"{{Normal}}[DEBUG] Applied {shortLbl}."];
+                }
+            }
+        }
+
         var ctx = new DeckFlowBuilder(msgs, choices);
         short leave = ctx.Wait(3, -1);
 
+        static List<List<T>> PaginateGeneric<T>(List<T> items)
+        {
+            List<List<T>> pages = [];
+            int pos = 0;
+            while (items.Count - pos > 3) {
+                pages.Add([items[pos], items[pos + 1]]);
+                pos += 2;
+            }
+            pages.Add(items.GetRange(pos, items.Count - pos));
+            return pages;
+        }
+
+        // Builds a paginated DEBUG flag menu for one lead, returning to returnTarget on Back/Done.
+        short BuildLeadDebugSubmenu(CompiledLead lead, short returnTarget, int exitChoiceId)
+        {
+            var flagItems = lead.DebugFlags.Select((df, fi) => (Spec: df, Idx: fi)).ToList();
+            var pages = PaginateGeneric(flagItems);
+            var pageAsks = new short[pages.Count];
+
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<int> cids = [.. pages[pi].Select(x => debugFlagChoiceIds[(lead.Key, x.Idx)])];
+                if (pi < pages.Count - 1) cids.Add(900);
+                cids.Add(exitChoiceId);
+                pageAsks[pi] = ctx.Ask("Debug_PickFlag", [.. cids]);
+            }
+
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<short> targets = [];
+                foreach (var (spec, fi) in pages[pi]) {
+                    short actionIdx;
+                    if (spec.Flags.Count == 1 && spec.Flags[0].Value is null) {
+                        // Interactive toggle: query current bool, flip it, and confirm ON/OFF
+                        string flagName = spec.Flags[0].Flag;
+                        short offTalk = ctx.Talk($"DbgOff_{lead.Key}_{fi}", pageAsks[pi]);
+                        short setFalse = ctx.SetBool(flagName, false, offTalk);
+                        short onTalk = ctx.Talk($"DbgOn_{lead.Key}_{fi}", pageAsks[pi]);
+                        short setTrue = ctx.SetBool(flagName, true, onTalk);
+                        actionIdx = ctx.QueryBool(flagName, setFalse, setTrue);
+                    }
+                    else {
+                        // Explicit single-value or multi-flag preset
+                        string msgKey = spec.Flags.Count == 1
+                            ? (spec.Flags[0].Value == true ? $"DbgOn_{lead.Key}_{fi}" : $"DbgOff_{lead.Key}_{fi}")
+                            : $"DbgSet_{lead.Key}_{fi}";
+                        short cur = ctx.Talk(msgKey, pageAsks[pi]);
+                        for (int k = spec.Flags.Count - 1; k >= 0; k--) {
+                            cur = ctx.SetBool(spec.Flags[k].Flag, spec.Flags[k].Value ?? true, cur);
+                        }
+                        actionIdx = cur;
+                    }
+                    targets.Add(actionIdx);
+                }
+
+                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
+                targets.Add(pi > 0 ? pageAsks[pi - 1] : returnTarget);
+                ctx.Menu(pageAsks[pi], [.. targets]);
+            }
+
+            return pageAsks[0];
+        }
+
         short AddIfOpen(CompiledLead lead, short nextIdx)
         {
-            var mark = ctx.MarkWithCrumb(lead.Key, nextIdx);
+            short mark;
+            if (enableDebug && lead.DebugFlags.Count > 0) {
+                short inlineDebug = BuildLeadDebugSubmenu(lead, nextIdx, exitChoiceId: 912);
+                mark = ctx.MarkWithDebugCrumb(lead.Key, nextIdx, inlineDebug);
+            }
+            else {
+                mark = ctx.MarkWithCrumb(lead.Key, nextIdx);
+            }
+
             var checkMarked = ctx.QueryBool(MarkedFlag(lead.Key), nextIdx, mark);
             return lead.HasBoolExp
                 ? ctx.QueryBoolExp(ExpName(lead.Key), nextIdx, checkMarked)
                 : checkMarked;
         }
 
-        // Full data dump across all sheets ("Tell me everything.")
-        short bulkAll = ctx.Talk("AllDone", leave);
-        for (int si = sheets.Count - 1; si >= 0; si--) {
-            for (int li = sheets[si].Leads.Count - 1; li >= 0; li--) {
-                bulkAll = AddIfOpen(sheets[si].Leads[li], bulkAll);
+        // Branch cleanly when all leads in a set are already marked or begun (avoids "I'll mark each one" -> "all on your map")
+        short BranchIfAnyOpen(List<CompiledLead> subset, short onAnyOpen, short onNoneOpen)
+        {
+            short cur = onNoneOpen;
+            for (int i = subset.Count - 1; i >= 0; i--) {
+                var lead = subset[i];
+                short checkMarked = ctx.QueryBool(MarkedFlag(lead.Key), cur, onAnyOpen);
+                cur = lead.HasBoolExp
+                    ? ctx.QueryBoolExp(ExpName(lead.Key), cur, checkMarked)
+                    : checkMarked;
             }
+            return cur;
         }
-        short markEverything = ctx.Talk("All", bulkAll);
+
+        // Full data dump across all sheets ("Tell me everything.")
+        var allOrderedLeads = sheets.SelectMany(static s => s.Leads).ToList();
+        short bulkAll = ctx.Talk("AllDone", leave);
+        for (int i = allOrderedLeads.Count - 1; i >= 0; i--) {
+            bulkAll = AddIfOpen(allOrderedLeads[i], bulkAll);
+        }
+        short markEverythingBody = ctx.Talk("All", bulkAll);
+        short alreadyHaveAll = ctx.Talk("AllAlreadyHave", leave);
+        short markEverything = BranchIfAnyOpen(allOrderedLeads, markEverythingBody, alreadyHaveAll);
 
         short rootAsk = singleSheet
             ? (short)-1
-            : ctx.Ask("Deck_Root", [280, 281, 291]);
+            : ctx.Ask("Deck_Root", hasAnyDebug ? [280, 281, 911, 291] : [280, 281, 291]);
 
         short topAsk = singleSheet
             ? (short)-1
             : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 302]);
 
+        short BuildTopDebugMenu(short returnTarget)
+        {
+            if (debugLeads.Count == 1) {
+                return BuildLeadDebugSubmenu(debugLeads[0], returnTarget, exitChoiceId: 901);
+            }
+
+            var pages = PaginateGeneric(debugLeads);
+            var pageAsks = new short[pages.Count];
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<int> cids = [.. pages[pi].Select(l => 1000 + leadIndex[l.Key])];
+                if (pi < pages.Count - 1) cids.Add(900);
+                cids.Add(901);
+                pageAsks[pi] = ctx.Ask("Debug_PickLead", [.. cids]);
+            }
+
+            for (int pi = 0; pi < pages.Count; pi++) {
+                List<short> targets = [];
+                foreach (var lead in pages[pi]) {
+                    targets.Add(BuildLeadDebugSubmenu(lead, pageAsks[pi], exitChoiceId: 901));
+                }
+                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
+                targets.Add(pi > 0 ? pageAsks[pi - 1] : returnTarget);
+                ctx.Menu(pageAsks[pi], [.. targets]);
+            }
+
+            return pageAsks[0];
+        }
+
         List<short> deckEntries = [];
         foreach (var sheet in sheets) {
             short deckAsk = singleSheet
-                ? ctx.Ask($"Deck_{sheet.Key}", [280, 301, 291])
+                ? ctx.Ask($"Deck_{sheet.Key}", hasAnyDebug ? [280, 301, 911, 291] : [280, 301, 291])
                 : ctx.Ask($"Deck_{sheet.Key}", [300, 301, 302]);
 
             short bulk = ctx.Talk("AllDone", leave);
             for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
                 bulk = AddIfOpen(sheet.Leads[i], bulk);
             }
-            short markAll = ctx.Talk("All", bulk);
+            short markAllBody = ctx.Talk("All", bulk);
+            short alreadyHaveGroup = ctx.Talk("GroupAlreadyHave", leave);
+            short markAll = BranchIfAnyOpen(sheet.Leads, markAllBody, alreadyHaveGroup);
 
             var pages = Paginate(sheet.Leads);
             var pageAsks = new short[pages.Count];
@@ -1351,9 +1581,18 @@ public static partial class PinwickMergeProvider
             for (int pi = 0; pi < pages.Count; pi++) {
                 List<short> targets = [];
                 foreach (var lead in pages[pi]) {
-                    short noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 901]);
+                    bool leadHasDebug = enableDebug && lead.DebugFlags.Count > 0;
                     short markOne = ctx.MarkSingle(lead.Key, leave);
-                    ctx.Menu(noteAsk, [markOne, pageAsks[pi]]);
+                    short noteAsk;
+                    if (leadHasDebug) {
+                        noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 911, 901]);
+                        short singleDbg = BuildLeadDebugSubmenu(lead, noteAsk, exitChoiceId: 901);
+                        ctx.Menu(noteAsk, [markOne, singleDbg, pageAsks[pi]]);
+                    }
+                    else {
+                        noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 901]);
+                        ctx.Menu(noteAsk, [markOne, pageAsks[pi]]);
+                    }
 
                     short alreadyMarked = ctx.Talk("AlreadyMarked", pageAsks[pi]);
                     short entry = ctx.QueryBool(MarkedFlag(lead.Key), alreadyMarked, noteAsk);
@@ -1368,7 +1607,13 @@ public static partial class PinwickMergeProvider
                 ctx.Menu(pageAsks[pi], [.. targets]);
             }
 
-            ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0], singleSheet ? leave : topAsk]);
+            if (singleSheet && hasAnyDebug) {
+                short topDebug = BuildTopDebugMenu(deckAsk);
+                ctx.Menu(deckAsk, [markEverything, pageAsks[0], topDebug, leave]);
+            }
+            else {
+                ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0], singleSheet ? leave : topAsk]);
+            }
             deckEntries.Add(deckAsk);
         }
 
@@ -1378,11 +1623,17 @@ public static partial class PinwickMergeProvider
         }
         else {
             ctx.Menu(topAsk, [.. deckEntries, rootAsk]);
-            ctx.Menu(rootAsk, [markEverything, topAsk, leave]);
+            if (hasAnyDebug) {
+                short topDebug = BuildTopDebugMenu(rootAsk);
+                ctx.Menu(rootAsk, [markEverything, topAsk, topDebug, leave]);
+            }
+            else {
+                ctx.Menu(rootAsk, [markEverything, topAsk, leave]);
+            }
             menuEntry = rootAsk;
         }
 
-        // Silent 0-frame sweep on opening Pinwick's menu: roll any already-started or completed leads
+        // Silent 0-frame sweep on opening Pinwick's menu: roll any already-started or shelved leads
         // back to Ready so they disappear cleanly from the Adventure Log (also cleans up older saves).
         short rootEntry = menuEntry;
         for (int i = leads.Count - 1; i >= 0; i--) {
@@ -1429,9 +1680,11 @@ public static partial class PinwickMergeProvider
                 }));
             }
 
-            // Ready -> Lead (plus optional vanilla ForceProgressGameData for flag/item-driven leads).
-            // EventFlow quests receive a brief Complete banner -> silent rollback to Ready when started;
-            // flag/item leads auto-complete natively via ForceProgressGameData and clear on next Pinwick chat.
+            // Ready -> Lead -> Shelved (intermediate non-Complete step).
+            // TOTK 1.2.1 refuses RollbackChallengeStep once a Challenge enters Complete, so advancing
+            // Lead -> Shelved shows the compact side-of-screen Updated toast (never the giant Complete
+            // banner) and allows RollbackChallengeStep("Ready") to remove the lead cleanly from both
+            // Active and Completed tabs.
             var steps = new BymlArray {
                 new Byml(new BymlMap {
                     ["DestinationPoint"] = new Byml(new BymlArray()),
@@ -1448,6 +1701,15 @@ public static partial class PinwickMergeProvider
                     ["IsMiniGame"] = new Byml(false),
                     ["IsNotChangeAdventureLog"] = new Byml(false),
                     ["Name"] = new Byml("Lead"),
+                    ["Participants"] = new Byml(new BymlArray()),
+                    ["SheikahCameraTarget"] = new Byml(new BymlArray()),
+                }),
+                new Byml(new BymlMap {
+                    ["DestinationPoint"] = new Byml(new BymlArray()),
+                    ["ForceProgressGameData"] = new Byml(""),
+                    ["IsMiniGame"] = new Byml(false),
+                    ["IsNotChangeAdventureLog"] = new Byml(false),
+                    ["Name"] = new Byml("Shelved"),
                     ["Participants"] = new Byml(new BymlArray()),
                     ["SheikahCameraTarget"] = new Byml(new BymlArray()),
                 })
@@ -1737,14 +1999,14 @@ public static partial class PinwickMergeProvider
         protected override string GetFileName(string input) => input;
     }
 
-    private static TkChangelog BuildPinwickChangelog(List<CompiledLead> leads, string[] locales, ITkRom tkRom, string? pinwickRootDir = null)
+    private static TkChangelog BuildPinwickChangelog(List<CompiledLead> leads, string[] locales, ITkRom tkRom, string? pinwickRootDir = null, bool enableDebug = false)
     {
         var dialogue = LoadDialogueOverrides(pinwickRootDir);
         var (changelog, files) = LoadStaticShell(pinwickRootDir, tkRom);
 
         // 1. Dynamic EventFlow: CC_HO_Deck.bfevfl (compressed with TOTK zs.zsdic = dict 1)
         var sheets = GroupLeads(leads, dialogue);
-        var (deckFlowRaw, deckMsbtBytes) = BuildDeckFlowAndMsbt(leads, sheets, dialogue);
+        var (deckFlowRaw, deckMsbtBytes) = BuildDeckFlowAndMsbt(leads, sheets, dialogue, enableDebug);
         using (var compressedDeck = tkRom.Zstd.Compress(deckFlowRaw, zsDictionaryId: 1)) {
             files["romfs/Event/EventFlow/CC_HO_Deck.bfevfl"] = compressedDeck.Span.ToArray();
         }
@@ -2050,7 +2312,7 @@ public static partial class PinwickMergeProvider
 
             short origNext = actEv.NextEventIndex;
 
-            // 1. Silent rollback to Ready (removes Pinwick lead from Adventure Log with zero Completed clutter)
+            // 1. Silent rollback Shelved -> Ready (ARM64-proven to remove lead cleanly from Active and Completed)
             var rbParams = new Container();
             rbParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
             rbParams["ChallengeStep"] = new ContainerItem { String = "Ready" };
@@ -2077,33 +2339,46 @@ public static partial class PinwickMergeProvider
                 NextEventIndex = rbEvIdx
             });
 
-            // 3. Brief 60-frame wait (~2.0 s) so the native Complete banner displays cleanly before silent removal
-            var waitParams = new Container();
-            waitParams["Frames"] = new ContainerItem { Int = 60 };
-            waitParams["IsWaitEnd"] = new ContainerItem { Bool = true };
-            short waitEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_BannerWait_{leadKey}_{spliced}") {
+            // 3. Short 5-frame wait so the Challenge manager commits Shelved and enqueues its side toast before rollback
+            var postWaitParams = new Container();
+            postWaitParams["Frames"] = new ContainerItem { Int = 5 };
+            postWaitParams["IsWaitEnd"] = new ContainerItem { Bool = true };
+            short postWaitEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_PostWait_{leadKey}_{spliced}") {
                 ActorIndex = (short)esActorIdx,
                 ActorActionIndex = (short)esWaitIdx,
-                Parameters = waitParams,
+                Parameters = postWaitParams,
                 NextEventIndex = unsetEvIdx
             });
 
-            // 4. Fire brief native Complete banner before silent rollback
-            var compParams = new Container();
-            compParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
-            compParams["StepName"] = new ContainerItem { String = "Complete" };
-            compParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = false };
-            compParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
-            short compEvIdx = (short)fc.Events.Count;
-            fc.Events.Add(new ActionEvent($"CC_HO_CompleteBanner_{leadKey}_{spliced}") {
+            // 4. Advance Lead -> Shelved (intermediate step: shows compact side-of-screen Updated toast after
+            //    the primary quest's Start banner in TOTK's sequential HUD queue, never entering Complete)
+            var shelveParams = new Container();
+            shelveParams["ChallengeName"] = new ContainerItem { String = Cid(leadKey) };
+            shelveParams["StepName"] = new ContainerItem { String = "Shelved" };
+            shelveParams["IsIgnoreChallengeProgressUI"] = new ContainerItem { Bool = false };
+            shelveParams["IsIgnoreCompletedChallenge"] = new ContainerItem { Bool = true };
+            short shelveEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_UpdateBanner_{leadKey}_{spliced}") {
                 ActorIndex = actEv.ActorIndex,
                 ActorActionIndex = (short)progIdx,
-                Parameters = compParams,
-                NextEventIndex = waitEvIdx
+                Parameters = shelveParams,
+                NextEventIndex = postWaitEvIdx
             });
 
-            // 5. Gate banner on MarkedFlag == True so players who found the quest without Pinwick get no stray toast
+            // 5. Short 10-frame wait so the primary quest's Start banner enters the HUD queue ahead of Pinwick's side toast
+            var preWaitParams = new Container();
+            preWaitParams["Frames"] = new ContainerItem { Int = 10 };
+            preWaitParams["IsWaitEnd"] = new ContainerItem { Bool = true };
+            short preWaitEvIdx = (short)fc.Events.Count;
+            fc.Events.Add(new ActionEvent($"CC_HO_PreWait_{leadKey}_{spliced}") {
+                ActorIndex = (short)esActorIdx,
+                ActorActionIndex = (short)esWaitIdx,
+                Parameters = preWaitParams,
+                NextEventIndex = shelveEvIdx
+            });
+
+            // 6. Gate side toast on MarkedFlag == True so players who found the quest without Pinwick get no stray toast
             var qryParams = new Container();
             qryParams["GameDataName"] = new ContainerItem { String = MarkedFlag(leadKey) };
             qryParams["Index"] = new ContainerItem { Int = -1 };
@@ -2113,8 +2388,8 @@ public static partial class PinwickMergeProvider
                 ActorQueryIndex = (short)gdQryIdx,
                 Parameters = qryParams
             };
-            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(0, (ushort)compEvIdx)); // True -> Complete banner -> wait -> unmark -> rollback
-            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(1, (ushort)rbEvIdx));   // False -> silent rollback only
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(0, (ushort)preWaitEvIdx)); // True -> preWait -> Shelved side toast -> postWait -> unmark -> Ready
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(1, (ushort)rbEvIdx));      // False -> silent rollback only
             fc.Events.Add(swEv);
 
             actEv.NextEventIndex = qryEvIdx;

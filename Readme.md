@@ -32,7 +32,8 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 
 **What TKMM-CC automates on Merge:**
 - **Zero manual Pinwick ZIP juggling:** Whenever you toggle mods on or off and click **Merge**, TKMM-CC scans your enabled profile and compiles Pinwick automatically for that exact mod stack (toggleable under Settings via `EnablePinwick`, and automatically skipped if you enable a manual Pinwick mod).
-- **Clean Adventure Log lifecycle:** Pinwick leads sort to the top of Side Quests (`SortIndex` 4000+). Ask Pinwick `"Tell me everything."` for a single sequential rundown of every unstarted lead, or `"Tell me about..."` to browse by group (`Above ground.`, `Below ground.`, `Field benches.`). When a target quest starts in game, Pinwick's auto-spliced EventFlow plays a brief native Complete banner (when the lead was marked) before silently rolling it back to `Ready` so it leaves zero Completed-tab clutter.
+- **Clean Adventure Log lifecycle:** Pinwick leads sort to the top of Side Quests (`SortIndex` 4000+). Ask Pinwick `"Tell me everything."` for a single sequential rundown of every unstarted lead (with a dedicated branch when you already have every lead), or `"Tell me about..."` to browse by group (`Above ground.`, `Below ground.`, `Field benches.`). When a target quest starts in game, Pinwick's auto-spliced EventFlow advances `Lead -> Shelved` (queued right after the primary quest's Start banner for a compact side-of-screen Updated toast) and rolls back `Shelved -> Ready` so the lead clears cleanly out of both Active and Completed tabs.
+- **Opt-in Debug Flag Tools (`EnablePinwickDebug`):** Disabled by default so normal play stays 100% diegetic. When enabled in Settings (`Merging -> Enable Pinwick Debug Tools`), any lead declaring `debug_flags` in `extras/pinwick.json` turns its rundown crumb into a `Next.` (default) / `DEBUG` choice point and adds a top-menu `DEBUG` entry so you can toggle or set mod flags directly at any time.
 - **Editable by hand (`pinwick/`):** Lives right next to `Tkmm.exe` with no rebuild needed:
   - `pinwick/dialogue.json` edits Pinwick's name, greeting lines, menu prompts, and choices live on the next Merge.
   - `pinwick/sidecars/*.json` holds lead manifests for mods that do not yet embed their own manifest (and lets local edits override an embedded manifest).
@@ -56,11 +57,15 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - Replaces the bottom-bar manual update icon with **Check All Mods for Local Updates** (with a checklist dialog to select all, select none, or pick specific mods), and adds right-click **Check for Update** (spot-check + folder-picker fallback) and **Update from File/Folder...** per mod.
 - Available as a standalone upstream-ready branch: [`feature/local-mod-update-scanner`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/local-mod-update-scanner).
 
-### 6. Pending-Merge Indicator (`feature/pending-merge-indicator`)
-- Tracks both the active merged output and per-mod ever-merged history in `.data2/merge-state.json` (zero changes to `state.db`).
-- Displays a bright cyan exclamation badge next to any checked mod that is new, updated (version bump or same-version file change), or has changed `.tkcl` sub-options since your last **Merge**, and a dimmed badge next to unchecked "radar" mods that have never been merged or were updated since you last merged them.
+### 6. Pending-Merge Indicator & Submodule Tracking (`feature/pending-merge-indicator`)
+- Tracks both the active merged output and ever-merged history for every mod and every `.tkcl` sub-option in `.data2/merge-state.json` (zero changes to `state.db`).
+- Displays a bright cyan exclamation badge next to any checked mod or sub-option that is new, updated (version bump or same-version file change), or has changed `.tkcl` sub-options since your last **Merge**, and a dimmed badge next to unchecked "radar" mods and sub-options that have never been merged or were updated since you last merged them.
 - Seeds a clean first-run baseline against your existing merged output timestamps and clears checked badges automatically once **Merge** succeeds.
 - Available as a standalone upstream-ready branch: [`feature/pending-merge-indicator`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/pending-merge-indicator).
+
+### 7. Cascaded Markdown Warning Badges
+- Parses standard `[!WARNING]`, `[!CAUTION]`, and `[!RISK]` Markdown callouts (or `<!-- warning: ... -->` comments) from `Mod.Description` and `TkModOption.Description` with zero `.tkcl` format changes.
+- Surfaces a red warning triangle on flagged sub-options and cascades it up to the parent mod row (bright when the mod or any checked sub-option carries a warning; dimmed when only unchecked sub-options carry warnings), with full risk details on hover.
 
 ---
 
