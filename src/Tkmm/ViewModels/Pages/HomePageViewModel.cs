@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -7,6 +8,7 @@ using FluentAvalonia.UI.Controls;
 using Tkmm.Actions;
 using Tkmm.Core;
 using Tkmm.Core.Services;
+using Tkmm.Core.TkOptimizer;
 using Tkmm.Models;
 using TkSharp;
 using TkSharp.Core.Models;
@@ -44,7 +46,10 @@ public partial class HomePageViewModel : ObservableObject
         if (!_mergeTrackerWired) {
             _mergeTrackerWired = true;
             PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
+            PendingMergeTracker.StackRecipeEdited += static () => App.DismissMergeSuccessToast();
+            PendingMergeTracker.MergeOutputInvalidated += static () => App.DismissMergeSuccessToast();
             TkProfile.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
+            TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
             ModManager.PropertyChanged += static (_, e) => {
                 if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
                     AttachProfileOptionExpansion(ModManager.CurrentProfile);
@@ -68,7 +73,12 @@ public partial class HomePageViewModel : ObservableObject
                 return;
             }
 #if !SWITCH
-            if (e.PropertyName is nameof(Config.MergeOutput)) {
+            if (e.PropertyName is nameof(Config.MergeOutput)
+                or nameof(Config.EnablePinwick)
+                or nameof(Config.EnablePinwickDebug)
+                or nameof(Config.MergeAllMalsLocales)
+                or nameof(Config.GameLanguage)
+                or nameof(Config.UseRomfslite)) {
                 PendingMergeTracker.Shared.Refresh();
                 return;
             }
@@ -89,13 +99,20 @@ public partial class HomePageViewModel : ObservableObject
     {
         if (_observedProfile is not null) {
             _observedProfile.PropertyChanged -= OnProfilePropertyChanged;
+            _observedProfile.Mods.CollectionChanged -= OnProfileModsCollectionChanged;
         }
 
         _observedProfile = profile;
         if (profile is not null) {
             profile.PropertyChanged += OnProfilePropertyChanged;
+            profile.Mods.CollectionChanged += OnProfileModsCollectionChanged;
             ExpandAllProfileOptionGroups(profile, force: false);
         }
+    }
+
+    private static void OnProfileModsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        PendingMergeTracker.Shared.Refresh();
     }
 
     private static void OnProfilePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

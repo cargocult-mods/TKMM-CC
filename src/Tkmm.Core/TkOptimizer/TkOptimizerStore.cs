@@ -13,6 +13,8 @@ public class TkOptimizerStore(Ulid id)
 
     private static readonly Dictionary<Ulid, TkOptimizerProfile> Store = FromDisk();
 
+    public static event Action? StateChanged;
+
     public static TkOptimizerStore Current => CreateStore(TKMM.ModManager.GetCurrentProfile());
 
     public static TkOptimizerStore CreateStore(TkProfile? profile = null)
@@ -33,6 +35,19 @@ public class TkOptimizerStore(Ulid id)
         return Store.TryGetValue(profile.Id, out var optimizerProfile)
             ? optimizerProfile.IsEnabled
             : Config.Shared.SwitchFirmwareVersion.IsFirmware20OrHigher;
+    }
+
+    public static string GetProfileSignature(TkProfile? profile = null)
+    {
+        profile ??= TKMM.ModManager.GetCurrentProfile();
+        if (!Store.TryGetValue(profile.Id, out var optimizerProfile)) {
+            return $"en={Config.Shared.SwitchFirmwareVersion.IsFirmware20OrHigher}";
+        }
+
+        var cheats = optimizerProfile.Cheats
+            .OrderBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv => $"{kv.Key}:{string.Join(',', kv.Value.OrderBy(v => v, StringComparer.Ordinal))}");
+        return $"en={optimizerProfile.IsEnabled};preset={optimizerProfile.Preset ?? ""};cheats={string.Join('|', cheats)}";
     }
 
     public static void EnableOnAllProfiles()
@@ -142,5 +157,6 @@ public class TkOptimizerStore(Ulid id)
         using var fs = File.Create(StoreFilePath);
         JsonSerializer.Serialize(fs,
             Store.ToDictionary(static x => x.Key.ToString(), static x => x.Value));
+        StateChanged?.Invoke();
     }
 }

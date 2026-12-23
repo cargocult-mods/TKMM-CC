@@ -49,6 +49,7 @@ namespace Tkmm;
 public class App : Application
 {
     private static WindowNotificationManager? _notificationManager;
+    private static Notification? _mergeSuccessNotification;
 
     public static readonly string Version = typeof(App).Assembly
         .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?
@@ -288,6 +289,30 @@ public class App : Application
         Dispatcher.UIThread.Invoke(() => {
             _notificationManager?.Show(
                 new Notification(title ??= Locale[TkLocale.NoticePopupMessage], message, type, expiration, action));
+        });
+    }
+
+    public static void ToastMergeSuccess(string message, string title)
+    {
+        Dispatcher.UIThread.Invoke(() => {
+            if (_mergeSuccessNotification is { } prev) {
+                _notificationManager?.Close(prev);
+                _mergeSuccessNotification = null;
+            }
+
+            var notification = new Notification(title, message, NotificationType.Success, TimeSpan.FromDays(5));
+            _mergeSuccessNotification = notification;
+            _notificationManager?.Show(notification);
+        });
+    }
+
+    public static void DismissMergeSuccessToast()
+    {
+        Dispatcher.UIThread.Post(() => {
+            if (_mergeSuccessNotification is { } active) {
+                _mergeSuccessNotification = null;
+                _notificationManager?.Close(active);
+            }
         });
     }
 

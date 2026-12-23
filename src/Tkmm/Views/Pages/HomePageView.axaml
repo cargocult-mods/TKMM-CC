@@ -233,6 +233,12 @@
                                                                       HorizontalContentAlignment="Stretch"
                                                                       ToolTip.HorizontalOffset="8"
                                                                       ToolTip.Tip="{Binding Converter={x:Static converters:OptionGroupConverters.OptionRowTooltip}}">
+                                                            <ToggleButton.Background>
+                                                                <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionRowBackground}">
+                                                                    <Binding Path="Id" />
+                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                </MultiBinding>
+                                                            </ToggleButton.Background>
                                                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                                                                 <TextBlock HorizontalAlignment="Stretch"
                                                                            VerticalAlignment="Center"
@@ -266,39 +272,49 @@
                                                                 <Border Grid.Column="2"
                                                                         VerticalAlignment="Center"
                                                                         Padding="2" Margin="4,0,0,0"
-                                                                        Background="Transparent">
-                                                                    <Border.IsVisible>
-                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.IsOptionPending}">
+                                                                        Background="Transparent"
+                                                                        IsVisible="{Binding Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.HasNotes}}"
+                                                                        ToolTip.Tip="{Binding Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.Tooltip}}">
+                                                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-info" />
+                                                                </Border>
+                                                                <Border Grid.Column="3"
+                                                                        Margin="5,0,0,0"
+                                                                        Padding="1"
+                                                                        CornerRadius="4"
+                                                                        BorderThickness="1.5">
+                                                                    <Border.BorderBrush>
+                                                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionToggleBorderBrush}">
                                                                             <Binding Path="Id" />
                                                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                                                         </MultiBinding>
-                                                                    </Border.IsVisible>
-                                                                    <Border.Opacity>
-                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.OptionOpacity}">
+                                                                    </Border.BorderBrush>
+                                                                    <Border.Background>
+                                                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionToggleBackground}">
                                                                             <Binding Path="Id" />
                                                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                                                         </MultiBinding>
-                                                                    </Border.Opacity>
+                                                                    </Border.Background>
                                                                     <ToolTip.Tip>
-                                                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.OptionTooltip}">
+                                                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionToggleTooltip}">
                                                                             <Binding Path="Id" />
                                                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                                                         </MultiBinding>
                                                                     </ToolTip.Tip>
-                                                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-exclamation" />
+                                                                    <Panel>
+                                                                        <Button IsHitTestVisible="False"
+                                                                                Padding="1"
+                                                                                IsVisible="{Binding !IsEnabled}"
+                                                                                IsEnabled="True">
+                                                                            <pi:Icon Value="fa-regular fa-ban" />
+                                                                        </Button>
+                                                                        <Button IsHitTestVisible="False"
+                                                                                Padding="1"
+                                                                                IsVisible="{Binding IsEnabled}"
+                                                                                IsEnabled="True">
+                                                                            <pi:Icon Value="fa-regular fa-circle-check" />
+                                                                        </Button>
+                                                                    </Panel>
                                                                 </Border>
-                                                                <Button IsHitTestVisible="False" Grid.Column="3"
-                                                                        Margin="5,0,0,0" Padding="1"
-                                                                        IsVisible="{Binding !IsEnabled}"
-                                                                        IsEnabled="True">
-                                                                    <pi:Icon Value="fa-regular fa-ban" />
-                                                                </Button>
-                                                                <Button IsHitTestVisible="False" Grid.Column="3"
-                                                                        Margin="5,0,0,0" Padding="1"
-                                                                        IsVisible="{Binding IsEnabled}"
-                                                                        IsEnabled="True">
-                                                                    <pi:Icon Value="fa-regular fa-circle-check" />
-                                                                </Button>
                                                             </Grid>
                                                         </ToggleButton>
                                                     </DataTemplate>
@@ -341,6 +357,19 @@
                          SelectionMode="AlwaysSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
+                            <Border CornerRadius="4" Padding="2,1">
+                                <Border.Background>
+                                    <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModRowBackground}">
+                                        <Binding Path="Mod.Id" />
+                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                    </MultiBinding>
+                                </Border.Background>
+                                <ToolTip.Tip>
+                                    <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModRowTooltip}">
+                                        <Binding Path="Mod.Id" />
+                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                    </MultiBinding>
+                                </ToolTip.Tip>
                             <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
@@ -412,26 +441,10 @@
                                 <Border Grid.Column="3"
                                         VerticalAlignment="Center"
                                         Padding="2" Margin="4,0,0,0"
-                                        Background="Transparent">
-                                    <Border.IsVisible>
-                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.IsPending}">
-                                            <Binding Path="Mod.Id" />
-                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                        </MultiBinding>
-                                    </Border.IsVisible>
-                                    <Border.Opacity>
-                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.Opacity}">
-                                            <Binding Path="Mod.Id" />
-                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                        </MultiBinding>
-                                    </Border.Opacity>
-                                    <ToolTip.Tip>
-                                        <MultiBinding Converter="{x:Static converters:PendingMergeBadgeConverter.Tooltip}">
-                                            <Binding Path="Mod.Id" />
-                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                        </MultiBinding>
-                                    </ToolTip.Tip>
-                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-exclamation" />
+                                        Background="Transparent"
+                                        IsVisible="{Binding Mod.Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.HasNotes}}"
+                                        ToolTip.Tip="{Binding Mod.Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.Tooltip}}">
+                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-info" />
                                 </Border>
                                 <Border Grid.Column="4"
                                         VerticalAlignment="Center"
@@ -485,6 +498,30 @@
                                               VerticalContentAlignment="Center"
                                               IsChecked="{Binding IsEditingOptions}"
                                               IsVisible="{Binding Mod.OptionGroups.Count}">
+                                    <ToggleButton.BorderBrush>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBorderBrush}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToggleButton.BorderBrush>
+                                    <ToggleButton.BorderThickness>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBorderThickness}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToggleButton.BorderThickness>
+                                    <ToggleButton.Background>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBackground}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToggleButton.Background>
+                                    <ToolTip.Tip>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsTooltip}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToolTip.Tip>
                                     <ToggleButton.Content>
                                         <StackPanel Orientation="Horizontal" Spacing="3">
                                             <pi:Icon RenderTransform="scale(0.9)" Value="fa-sliders" />
@@ -492,13 +529,38 @@
                                         </StackPanel>
                                     </ToggleButton.Content>
                                 </ToggleButton>
-                                <CheckBox Grid.Column="8"
-                                          Width="20"
-                                          Height="20"
-                                          Margin="5,0,0,0"
-                                          Padding="0"
-                                          IsChecked="{Binding IsEnabled}" />
+                                <Border Grid.Column="8"
+                                        Margin="5,0,0,0"
+                                        Padding="2"
+                                        CornerRadius="4"
+                                        BorderThickness="1.5"
+                                        VerticalAlignment="Center">
+                                    <Border.BorderBrush>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModCheckboxBorderBrush}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Border.BorderBrush>
+                                    <Border.Background>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModCheckboxBackground}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Border.Background>
+                                    <ToolTip.Tip>
+                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModCheckboxTooltip}">
+                                            <Binding Path="Mod.Id" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToolTip.Tip>
+                                    <CheckBox Width="20"
+                                              Height="20"
+                                              Margin="0"
+                                              Padding="0"
+                                              IsChecked="{Binding IsEnabled}" />
+                                </Border>
                             </Grid>
+                            </Border>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
@@ -552,16 +614,20 @@
                     </Button>
                     <Button Margin="2.5"
                             Command="{Binding ApplyCommand}"
-                            ToolTip.Tip="{ext:Locale Tip_MergeMods}"
+                            ToolTip.Tip="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonTooltip}}"
+                            Background="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonBackground}}"
+                            Foreground="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonForeground}}"
                             Classes="accent"
                             IsVisible="{Binding ShowApplyButton}">
                         <StackPanel Orientation="Horizontal">
                             <pi:Icon Value="fa-solid fa-list-check" />
-                            <TextBlock Margin="10,0,0,0" Text="{ext:Locale Menu_ModMerge}" />
+                            <TextBlock Margin="10,0,0,0" Text="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonText}}" />
                         </StackPanel>
                     </Button>
                     <Button Margin="2.5"
-                            ToolTip.Tip="{ext:Locale Tip_MergeMods}"
+                            ToolTip.Tip="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonTooltip}}"
+                            Background="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonBackground}}"
+                            Foreground="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonForeground}}"
                             Classes="accent"
                             IsVisible="{Binding ShowApplyDropDown}">
                         <Button.Flyout>
@@ -574,7 +640,7 @@
                         </Button.Flyout>
                         <StackPanel Orientation="Horizontal">
                             <pi:Icon Value="fa-solid fa-list-check" />
-                            <TextBlock Margin="10,0,0,0" Text="{ext:Locale Menu_ModMerge}" />
+                            <TextBlock Margin="10,0,0,0" Text="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonText}}" />
                             <pi:Icon Margin="8,0,0,0"
                                      FontSize="10"
                                      Value="fa-solid fa-chevron-down" />

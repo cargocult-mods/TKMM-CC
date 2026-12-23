@@ -65,7 +65,14 @@ public static class OptionGroupConverters
                 return null;
             }
 
-            var cleanDesc = ModWarningService.StripWarningAndSourceBoilerplate(opt.Description);
+            var withoutNotes = ModReleaseNotesService.StripNewInThisVersion(opt.Description);
+            var cleanDesc = ModWarningService.StripWarningAndSourceBoilerplate(withoutNotes);
+            if (PendingMergeTracker.Shared.TryGetOptionDirty(opt.Id, out var dirty)
+                && dirty is not null && dirty.IsContentDirty && !string.IsNullOrEmpty(dirty.RowTooltip)) {
+                cleanDesc = string.IsNullOrEmpty(cleanDesc)
+                    ? dirty.RowTooltip
+                    : $"{dirty.RowTooltip}\n{cleanDesc}";
+            }
             var bitmap = opt.Thumbnail?.Bitmap as IImage;
 
             if (cleanDesc is null && bitmap is null) {

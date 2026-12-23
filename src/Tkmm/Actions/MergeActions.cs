@@ -44,6 +44,7 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
         CancellationTokenSource modalCancelTokenSource = new();
 
         try {
+            App.DismissMergeSuccessToast();
             TkStatus.Set("Merging", "fa-code-merge", StatusType.Working);
             MergingModal.ShowModal(modalCancelTokenSource.Token);
 
@@ -61,8 +62,8 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
             }
 
             await TKMM.Merge(profile, ipsOutputPath, ct: modalCancelTokenSource.Token);
-            App.Toast(string.Format(Locale["MergeActions_MergeSuccessful"], profile.Name),
-                Locale["MergeActions_MergeSuccessfulTitle"], NotificationType.Success, TimeSpan.FromDays(5));
+            App.ToastMergeSuccess(string.Format(Locale["MergeActions_MergeSuccessful"], profile.Name),
+                Locale["MergeActions_MergeSuccessfulTitle"]);
             TkStatus.SetTemporary(Locale["Status_MergeCompleted"], "fa-circle-check");
         }
         catch (Exception ex) {

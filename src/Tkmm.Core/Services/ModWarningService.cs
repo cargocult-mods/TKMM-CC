@@ -39,6 +39,9 @@ public static partial class ModWarningService
     [GeneratedRegex(@"^\s*\[[^\]]+\]\s*")]
     private static partial Regex LeadingSlotTagRegex();
 
+    [GeneratedRegex(@"\s*(?:\[parked\s+(?:good|broken)\]|\(parked\s+(?:good|broken)\))\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingParkedTagRegex();
+
     [GeneratedRegex(@"\s*\(v\d+(?:\.\d+)*[a-z]?\)\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex TrailingVersionTagRegex();
 
@@ -231,6 +234,7 @@ public static partial class ModWarningService
         }
 
         var s = LeadingSlotTagRegex().Replace(name.Trim(), string.Empty);
+        s = TrailingParkedTagRegex().Replace(s, string.Empty);
         s = TrailingVersionTagRegex().Replace(s, string.Empty);
         return s.Trim();
     }

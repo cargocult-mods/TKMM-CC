@@ -57,11 +57,11 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - Replaces the bottom-bar manual update icon with **Check All Mods for Local Updates** (with a checklist dialog to select all, select none, or pick specific mods), and adds right-click **Check for Update** (spot-check + folder-picker fallback) and **Update from File/Folder...** per mod.
 - Available as a standalone upstream-ready branch: [`feature/local-mod-update-scanner`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/local-mod-update-scanner).
 
-### 6. Pending-Merge Indicator & Submodule Tracking (`feature/pending-merge-indicator`)
-- Tracks both the active merged output and ever-merged history for every mod and every `.tkcl` sub-option in `.data2/merge-state.json` (zero changes to `state.db`).
-- Displays a bright cyan exclamation badge next to any checked mod or sub-option that is new, updated (version bump or same-version file change), or has changed `.tkcl` sub-options since your last **Merge**, and a dimmed badge next to unchecked "radar" mods and sub-options that have never been merged or were updated since you last merged them.
-- Seeds a clean first-run baseline against your existing merged output timestamps and clears checked badges automatically once **Merge** succeeds.
-- Available as a standalone upstream-ready branch: [`feature/pending-merge-indicator`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/pending-merge-indicator).
+### 6. Dirty-Field Merge Indicators, Amber Apply Changes & Release-Notes `i` Badge
+- Tracks the full verified merged recipe (enabled mods in load order, selected `.tkcl` sub-options, file signatures, and effective merge settings) per output folder in `.data2/merge-state.json` (zero changes to `state.db`).
+- Switches **Apply Mods** to an amber **Apply Changes** button whenever the stack differs from intact merged output (or output was cleared/not yet merged), auto-disarming back to **Apply Mods** if you revert to the exact intact merged state.
+- Highlights the exact changed control in amber (checkbox border/tint on toggled mods or sub-options, `Options` button border/tint when sub-options changed, subtle row tint on load-order moves or file updates) and automatically dismisses the persistent green **Merge Successful** toast on any real stack edit or merge start.
+- Shows a cyan `i` badge on mods and sub-options whenever their Markdown description includes a `New in this version` section, completely decoupled from merge state.
 
 ### 7. Markdown Warning Badges, Quiet Tooltips & Options UX
 - Parses standard `[!WARNING]`, `[!CAUTION]`, and `[!RISK]` Markdown callouts (or `<!-- warning: ... -->` comments) from `Mod.Description` and `TkModOption.Description` with zero `.tkcl` format changes.

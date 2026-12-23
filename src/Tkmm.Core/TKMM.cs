@@ -150,7 +150,9 @@ public static class TKMM
             await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
 
             MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
-            PendingMergeTracker.Shared.Refresh(profile, mergeOutput);
+            if (IsActiveMergeOutput(mergeOutput)) {
+                PendingMergeTracker.Shared.Refresh(profile, mergeOutput, fromMergeSuccess: true);
+            }
 
             var delta = Stopwatch.GetElapsedTime(startTime);
             TkLog.Instance.LogInformation("Elapsed time: {TotalMilliseconds}ms", delta.TotalMilliseconds);
@@ -184,7 +186,23 @@ public static class TKMM
 
     public static void EmptyMergeOutput(string outputPath)
     {
+        MergeStateStore.Shared.InvalidateOutput(outputPath);
         DirectoryHelper.DeleteTargetsFromDirectory(outputPath, MergeOutputFolderTargets, recursive: true);
+        PendingMergeTracker.Shared.NotifyOutputInvalidated(outputPath);
+    }
+
+    private static bool IsActiveMergeOutput(string outputPath)
+    {
+        try {
+            var activeOut = Path.GetFullPath(MergedOutputFolder.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var targetOut = Path.GetFullPath(outputPath.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            return string.Equals(activeOut, targetOut, StringComparison.OrdinalIgnoreCase);
+        }
+        catch {
+            return true;
+        }
     }
 
     static TKMM()

@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
+using Tkmm.Core.TkOptimizer;
 using TkSharp.Core;
 using TkSharp.Core.Models;
 
@@ -121,10 +122,55 @@ public sealed class MergedOptionSnapshot
     public string ContentSignature { get; set; } = string.Empty;
 }
 
+public sealed record ModDirtyState(
+    Ulid ModId,
+    bool IsCheckboxDirty,
+    bool IsOptionsDirty,
+    bool IsOrderDirty,
+    bool IsContentDirty,
+    string? CheckboxTooltip,
+    string? OptionsTooltip,
+    string? RowTooltip)
+{
+    public bool IsAnyDirty => IsCheckboxDirty || IsOptionsDirty || IsOrderDirty || IsContentDirty;
+}
+
+public sealed record OptionDirtyState(
+    Ulid OptionId,
+    bool IsToggleDirty,
+    bool IsContentDirty,
+    string? ToggleTooltip,
+    string? RowTooltip)
+{
+    public bool IsAnyDirty => IsToggleDirty || IsContentDirty;
+}
+
+public sealed record StackDirtyState(
+    bool IsDirty,
+    bool OutputIntact,
+    string ButtonTooltip,
+    IReadOnlyDictionary<Ulid, ModDirtyState> Mods,
+    IReadOnlyDictionary<Ulid, OptionDirtyState> Options,
+    int RemovedMergedModCount,
+    bool SettingsChanged)
+{
+    public static readonly StackDirtyState Clean = new(
+        IsDirty: false,
+        OutputIntact: true,
+        ButtonTooltip: string.Empty,
+        Mods: new Dictionary<Ulid, ModDirtyState>(),
+        Options: new Dictionary<Ulid, OptionDirtyState>(),
+        RemovedMergedModCount: 0,
+        SettingsChanged: false);
+}
+
 public sealed class OutputMergeSnapshot
 {
     public DateTime MergedAtUtc { get; set; }
     public bool IsSeededBaseline { get; set; }
+    public bool IsVerified { get; set; }
+    public List<string> MergedModOrder { get; set; } = [];
+    public string EffectiveSettingsSignature { get; set; } = string.Empty;
     public Dictionary<string, MergedModSnapshot> MergedMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, MergedOptionSnapshot> MergedOptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -182,11 +228,50 @@ public sealed partial class MergeStateStore
         }
     }
 
-    public void RecordMerge(TkProfile profile, string? mergeOutputFolder = null)
+    public static string FormatEffectiveSettingsSignature(
+        bool enablePinwick,
+        bool enablePinwickDebug,
+        bool mergeAllMalsLocales,
+        string gameLanguage,
+        bool useRomfsLiteEx,
+        string optimizerSignature)
+    {
+        bool effectiveDebug = enablePinwick && enablePinwickDebug;
+        return $"pinwick={enablePinwick};debug={effectiveDebug};allLocales={mergeAllMalsLocales};lang={gameLanguage};romfslite={useRomfsLiteEx};opt={optimizerSignature}";
+    }
+
+    public static string ComputeEffectiveSettingsSignature(TkProfile profile)
+    {
+        var cfg = Config.Shared;
+        bool useRomfsLiteEx = TKMM.ShouldUseRomfsLiteEx(profile);
+        string optSig = TkOptimizerStore.GetProfileSignature(profile);
+        return FormatEffectiveSettingsSignature(
+            cfg.EnablePinwick,
+            cfg.EnablePinwickDebug,
+            cfg.MergeAllMalsLocales,
+            cfg.GameLanguage,
+            useRomfsLiteEx,
+            optSig);
+    }
+
+    public void InvalidateOutput(string? mergeOutputFolder = null)
+    {
+        var outputKey = NormalizeOutputKey(mergeOutputFolder ?? TKMM.MergedOutputFolder);
+        lock (SyncLock) {
+            if (_data.Outputs.TryGetValue(outputKey, out var existing)) {
+                existing.IsVerified = false;
+                SaveUnsafe();
+            }
+        }
+    }
+
+    public void RecordMerge(TkProfile profile, string? mergeOutputFolder = null, string? effectiveSettingsOverride = null)
     {
         var outputKey = NormalizeOutputKey(mergeOutputFolder ?? TKMM.MergedOutputFolder);
         var mergedMods = new Dictionary<string, MergedModSnapshot>(StringComparer.OrdinalIgnoreCase);
         var mergedOptions = new Dictionary<string, MergedOptionSnapshot>(StringComparer.OrdinalIgnoreCase);
+        var mergedOrder = new List<string>();
+        var effectiveSettings = effectiveSettingsOverride ?? ComputeEffectiveSettingsSignature(profile);
 
         lock (SyncLock) {
             foreach (var profileMod in profile.Mods) {
@@ -202,6 +287,7 @@ public sealed partial class MergeStateStore
 
                 var snap = BuildSnapshotUnsafe(profileMod);
                 var modKey = modId.ToString();
+                mergedOrder.Add(modKey);
                 mergedMods[modKey] = snap;
                 _data.EverMergedMods[modKey] = snap;
 
@@ -220,12 +306,320 @@ public sealed partial class MergeStateStore
             _data.Outputs[outputKey] = new OutputMergeSnapshot {
                 MergedAtUtc = DateTime.UtcNow,
                 IsSeededBaseline = false,
+                IsVerified = true,
+                MergedModOrder = mergedOrder,
+                EffectiveSettingsSignature = effectiveSettings,
                 MergedMods = mergedMods,
                 MergedOptions = mergedOptions
             };
 
             SaveUnsafe();
         }
+    }
+
+    public string ComputeCurrentRecipeSignature(
+        TkProfile? profile,
+        string? effectiveSettingsOverride = null)
+    {
+        if (profile is null) {
+            return string.Empty;
+        }
+
+        var sb = new StringBuilder(256);
+        sb.Append("cfg=").Append(effectiveSettingsOverride ?? ComputeEffectiveSettingsSignature(profile)).Append('\n');
+
+        lock (SyncLock) {
+            foreach (var pm in profile.Mods) {
+                if (!pm.IsEnabled) {
+                    continue;
+                }
+
+                var snap = BuildSnapshotUnsafe(pm);
+                sb.Append(pm.Mod.Id).Append('|')
+                    .Append(snap.Version).Append('|')
+                    .Append(snap.ContentSignature).Append('|')
+                    .Append(snap.OptionsSignature).Append('\n');
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    public StackDirtyState ComputeStackDirtyState(
+        TkProfile? profile,
+        string? mergeOutputFolder = null,
+        string? effectiveSettingsOverride = null)
+    {
+        var modDirty = new Dictionary<Ulid, ModDirtyState>();
+        var optDirty = new Dictionary<Ulid, OptionDirtyState>();
+        if (profile is null) {
+            return StackDirtyState.Clean;
+        }
+
+        var outputPath = mergeOutputFolder ?? TKMM.MergedOutputFolder;
+        var outputKey = NormalizeOutputKey(outputPath);
+        var currentSettings = effectiveSettingsOverride ?? ComputeEffectiveSettingsSignature(profile);
+
+        lock (SyncLock) {
+            if (!_data.Outputs.TryGetValue(outputKey, out var outputSnapshot)
+                || !HasIntactMergedOutputUnsafe(outputPath, outputSnapshot)) {
+                return new StackDirtyState(
+                    IsDirty: true,
+                    OutputIntact: false,
+                    ButtonTooltip: "Apply Changes (output cleared or not yet merged)",
+                    Mods: modDirty,
+                    Options: optDirty,
+                    RemovedMergedModCount: 0,
+                    SettingsChanged: false);
+            }
+
+            var currentEnabledOrder = new List<string>();
+            var presentModIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var pm in profile.Mods) {
+                var key = pm.Mod.Id.ToString();
+                presentModIds.Add(key);
+                if (pm.IsEnabled) {
+                    currentEnabledOrder.Add(key);
+                }
+            }
+
+            var movedIds = FindMovedIds(outputSnapshot.MergedModOrder, currentEnabledOrder);
+
+            int toggledCount = 0;
+            int updatedCount = 0;
+            int optionsChangedCount = 0;
+            int movedCount = movedIds.Count;
+
+            foreach (var profileMod in profile.Mods) {
+                var mod = profileMod.Mod;
+                var modKey = mod.Id.ToString();
+                bool wasMerged = outputSnapshot.MergedMods.TryGetValue(modKey, out var mergedMod);
+                bool isEnabled = profileMod.IsEnabled;
+
+                bool checkboxDirty = false;
+                bool optionsDirty = false;
+                bool orderDirty = false;
+                bool contentDirty = false;
+                string? checkboxTip = null;
+                string? optionsTip = null;
+                string? rowTip = null;
+
+                if (isEnabled != wasMerged) {
+                    checkboxDirty = true;
+                    checkboxTip = isEnabled ? "Enabled since last merge" : "Disabled since last merge";
+                    toggledCount++;
+                }
+                else if (isEnabled && wasMerged && mergedMod is not null) {
+                    var current = BuildSnapshotUnsafe(profileMod);
+
+                    if (!string.Equals(mergedMod.Version, current.Version, StringComparison.OrdinalIgnoreCase)) {
+                        contentDirty = true;
+                        var prevLbl = NormalizeVersionShort(mergedMod.Version);
+                        var curLbl = NormalizeVersionShort(current.Version);
+                        rowTip = (prevLbl is not null && curLbl is not null)
+                            ? $"Updated {prevLbl} -> {curLbl}"
+                            : "Updated since last merge";
+                        updatedCount++;
+                    }
+                    else if (!string.Equals(mergedMod.ContentSignature, current.ContentSignature, StringComparison.Ordinal)) {
+                        contentDirty = true;
+                        rowTip = "Files updated since last merge";
+                        updatedCount++;
+                    }
+
+                    bool optSelectionChanged = !string.Equals(mergedMod.OptionsSignature, current.OptionsSignature, StringComparison.Ordinal);
+                    bool anySelectedOptContentChanged = false;
+
+                    foreach (var group in mod.OptionGroups) {
+                        profileMod.SelectedOptions.TryGetValue(group, out var selectedSet);
+                        foreach (var opt in group.Options) {
+                            bool optChecked = selectedSet is not null && selectedSet.Contains(opt);
+                            var optKey = opt.Id.ToString();
+                            bool wasOptMerged = outputSnapshot.MergedOptions.TryGetValue(optKey, out var mergedOpt);
+
+                            bool optToggleDirty = optChecked != wasOptMerged;
+                            bool optContentDirty = false;
+                            string? optToggleTip = optToggleDirty
+                                ? (optChecked ? "Enabled since last merge" : "Disabled since last merge")
+                                : null;
+                            string? optRowTip = null;
+
+                            if (!optToggleDirty && optChecked && wasOptMerged && mergedOpt is not null) {
+                                var curOpt = BuildOptionSnapshotUnsafe(mod.Id, opt);
+                                if (!string.Equals(mergedOpt.ContentSignature, curOpt.ContentSignature, StringComparison.Ordinal)) {
+                                    optContentDirty = true;
+                                    anySelectedOptContentChanged = true;
+                                    var prevVer = ExtractOptionVersion(mergedOpt.Name);
+                                    var curVer = ExtractOptionVersion(curOpt.Name);
+                                    optRowTip = VersionDiffers(prevVer, curVer)
+                                        ? $"Updated {prevVer} -> {curVer}"
+                                        : "Updated since last merge";
+                                }
+                            }
+
+                            if (optToggleDirty || optContentDirty) {
+                                optDirty[opt.Id] = new OptionDirtyState(
+                                    opt.Id, optToggleDirty, optContentDirty, optToggleTip, optRowTip);
+                            }
+                        }
+                    }
+
+                    if (optSelectionChanged || anySelectedOptContentChanged) {
+                        optionsDirty = true;
+                        optionsTip = "Options changed since last merge";
+                        optionsChangedCount++;
+                    }
+
+                    if (movedIds.Contains(modKey)) {
+                        orderDirty = true;
+                        rowTip = string.IsNullOrEmpty(rowTip)
+                            ? "Moved in load order"
+                            : $"{rowTip}; moved in load order";
+                    }
+                }
+
+                if (checkboxDirty || optionsDirty || orderDirty || contentDirty) {
+                    modDirty[mod.Id] = new ModDirtyState(
+                        mod.Id,
+                        checkboxDirty,
+                        optionsDirty,
+                        orderDirty,
+                        contentDirty,
+                        checkboxTip,
+                        optionsTip,
+                        rowTip);
+                }
+            }
+
+            int removedCount = 0;
+            foreach (var mergedKey in outputSnapshot.MergedMods.Keys) {
+                if (!presentModIds.Contains(mergedKey)) {
+                    removedCount++;
+                }
+            }
+
+            bool settingsChanged = !string.Equals(
+                outputSnapshot.EffectiveSettingsSignature ?? string.Empty,
+                currentSettings,
+                StringComparison.Ordinal);
+
+            bool isDirty = removedCount > 0 || settingsChanged || modDirty.Count > 0;
+            if (!isDirty) {
+                return StackDirtyState.Clean;
+            }
+
+            List<string> summaryParts = [];
+            if (toggledCount > 0) summaryParts.Add($"{toggledCount} {(toggledCount == 1 ? "mod" : "mods")} toggled");
+            if (updatedCount > 0) summaryParts.Add($"{updatedCount} updated");
+            if (optionsChangedCount > 0) summaryParts.Add($"{optionsChangedCount} {(optionsChangedCount == 1 ? "option group" : "option groups")} changed");
+            if (movedCount > 0) summaryParts.Add("load order changed");
+            if (removedCount > 0) summaryParts.Add($"{removedCount} {(removedCount == 1 ? "mod" : "mods")} removed");
+            if (settingsChanged) summaryParts.Add("merge settings changed");
+
+            string buttonTip = summaryParts.Count > 0
+                ? $"Apply Changes ({string.Join(", ", summaryParts)})"
+                : "Apply Changes";
+
+            return new StackDirtyState(
+                IsDirty: true,
+                OutputIntact: true,
+                ButtonTooltip: buttonTip,
+                Mods: modDirty,
+                Options: optDirty,
+                RemovedMergedModCount: removedCount,
+                SettingsChanged: settingsChanged);
+        }
+    }
+
+    private static bool HasIntactMergedOutputUnsafe(string outputPath, OutputMergeSnapshot snapshot)
+    {
+        if (!snapshot.IsVerified || snapshot.IsSeededBaseline) {
+            return false;
+        }
+
+        if (snapshot.MergedModOrder.Count == 0 && snapshot.MergedMods.Count == 0) {
+            return true;
+        }
+
+        return TryGetMergedOutputWriteTimeUtc(outputPath) is not null;
+    }
+
+    private static HashSet<string> FindMovedIds(IReadOnlyList<string> oldOrder, IReadOnlyList<string> newOrder)
+    {
+        var moved = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (oldOrder.Count == 0 || newOrder.Count == 0) {
+            return moved;
+        }
+
+        var oldIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < oldOrder.Count; i++) {
+            oldIndex.TryAdd(oldOrder[i], i);
+        }
+
+        var commonNew = new List<(string Id, int OldPos)>();
+        foreach (var id in newOrder) {
+            if (oldIndex.TryGetValue(id, out var pos)) {
+                commonNew.Add((id, pos));
+            }
+        }
+
+        int n = commonNew.Count;
+        if (n <= 1) {
+            return moved;
+        }
+
+        // Longest Increasing Subsequence over OldPos: elements outside the LIS are the minimal moved set.
+        var dp = new int[n];
+        var prev = new int[n];
+        int bestLen = 0;
+        int bestEnd = 0;
+
+        for (int i = 0; i < n; i++) {
+            dp[i] = 1;
+            prev[i] = -1;
+            for (int j = 0; j < i; j++) {
+                if (commonNew[j].OldPos < commonNew[i].OldPos && dp[j] + 1 > dp[i]) {
+                    dp[i] = dp[j] + 1;
+                    prev[i] = j;
+                }
+            }
+            if (dp[i] > bestLen) {
+                bestLen = dp[i];
+                bestEnd = i;
+            }
+        }
+
+        if (bestLen == n) {
+            return moved;
+        }
+
+        var inLis = new bool[n];
+        for (int cur = bestEnd; cur != -1; cur = prev[cur]) {
+            inLis[cur] = true;
+        }
+
+        for (int i = 0; i < n; i++) {
+            if (!inLis[i]) {
+                moved.Add(commonNew[i].Id);
+            }
+        }
+
+        return moved;
+    }
+
+    private static string? NormalizeVersionShort(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) {
+            return null;
+        }
+
+        var trimmed = version.Trim();
+        if (trimmed.StartsWith('v') || trimmed.StartsWith('V')) {
+            trimmed = trimmed[1..].Trim();
+        }
+
+        return trimmed.Length > 0 ? $"v{trimmed}" : null;
     }
 
     public Dictionary<Ulid, PendingMergeStatus> ComputePending(TkProfile? profile, string? mergeOutputFolder = null)
@@ -825,6 +1219,8 @@ public sealed partial class PendingMergeTracker : ObservableObject
     private readonly Lock _lock = new();
     private Dictionary<Ulid, PendingMergeStatus> _pending = [];
     private Dictionary<Ulid, PendingMergeStatus> _pendingOptions = [];
+    private StackDirtyState _dirtyState = StackDirtyState.Clean;
+    private string? _lastRecipeSignature;
 
     public static PendingMergeTracker Shared { get; } = new();
 
@@ -834,8 +1230,51 @@ public sealed partial class PendingMergeTracker : ObservableObject
     /// </summary>
     public static Action<Action>? UiThreadInvoker { get; set; }
 
+    /// <summary>
+    /// Raised when the active merged output is invalidated (e.g. EmptyMergeOutput or merge start)
+    /// so the UI can dismiss any persistent "Merge Successful" toast immediately.
+    /// </summary>
+    public static event Action? MergeOutputInvalidated;
+
+    /// <summary>
+    /// Raised when the active profile's effective merge recipe actually changes (not merely on
+    /// row selection) so the UI can dismiss the "Merge Successful" toast while keeping it visible
+    /// when just browsing mod descriptions.
+    /// </summary>
+    public static event Action? StackRecipeEdited;
+
     [ObservableProperty]
     private int _stateGeneration;
+
+    public StackDirtyState CurrentDirtyState {
+        get {
+            lock (_lock) {
+                return _dirtyState;
+            }
+        }
+    }
+
+    public bool IsStackDirty {
+        get {
+            lock (_lock) {
+                return _dirtyState.IsDirty;
+            }
+        }
+    }
+
+    public bool TryGetModDirty(Ulid modId, out ModDirtyState? state)
+    {
+        lock (_lock) {
+            return _dirtyState.Mods.TryGetValue(modId, out state);
+        }
+    }
+
+    public bool TryGetOptionDirty(Ulid optionId, out OptionDirtyState? state)
+    {
+        lock (_lock) {
+            return _dirtyState.Options.TryGetValue(optionId, out state);
+        }
+    }
 
     public bool IsPending(Ulid modId)
     {
@@ -879,14 +1318,45 @@ public sealed partial class PendingMergeTracker : ObservableObject
         Refresh(profile, mergeOutputFolder);
     }
 
-    public void Refresh(TkProfile? profile = null, string? mergeOutputFolder = null)
+    public void NotifyOutputInvalidated(string outputPath)
+    {
+        try {
+            var activeOut = Path.GetFullPath(TKMM.MergedOutputFolder.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var targetOut = Path.GetFullPath(outputPath.Trim())
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.Equals(activeOut, targetOut, StringComparison.OrdinalIgnoreCase)) {
+                return;
+            }
+        }
+        catch {
+            // Fall through and refresh on path normalization failure
+        }
+
+        Refresh();
+        MergeOutputInvalidated?.Invoke();
+    }
+
+    public void Refresh(TkProfile? profile = null, string? mergeOutputFolder = null, bool fromMergeSuccess = false)
     {
         var activeProfile = profile ?? TKMM.ModManager.CurrentProfile;
         var (nextMods, nextOptions) = MergeStateStore.Shared.ComputeAllPending(activeProfile, mergeOutputFolder);
+        var nextDirty = MergeStateStore.Shared.ComputeStackDirtyState(activeProfile, mergeOutputFolder);
+        var nextRecipe = MergeStateStore.Shared.ComputeCurrentRecipeSignature(activeProfile);
 
+        bool recipeChanged;
         lock (_lock) {
+            recipeChanged = !fromMergeSuccess
+                && _lastRecipeSignature is not null
+                && !string.Equals(_lastRecipeSignature, nextRecipe, StringComparison.Ordinal);
+            _lastRecipeSignature = nextRecipe;
             _pending = nextMods;
             _pendingOptions = nextOptions;
+            _dirtyState = nextDirty;
+        }
+
+        if (recipeChanged) {
+            StackRecipeEdited?.Invoke();
         }
 
         void Bump() => StateGeneration++;

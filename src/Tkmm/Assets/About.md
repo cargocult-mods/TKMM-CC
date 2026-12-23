@@ -10,7 +10,8 @@ Version `@@version@@` - [TKMM-CC on GitHub](https://github.com/cargocult-mods/TK
 - **Resizable Layout & Saved Window Size:** Draggable splitter between the mod details pane and mod list, uncapped title width, and saved window width/height/maximized state.
 - **Mod Version Display:** Optional inline `[vX]` mod-list suffix toggle in Settings.
 - **Local Mod Update Scanner:** Remembers local mod source folders, checks for newer builds on startup or on demand, lets you click the amber update arrow directly to update a mod, or pick a batch cleanly.
-- **Pending-Merge Indicator (Mod & Submodule Level):** Shows a bright cyan exclamation badge next to checked mods and `.tkcl` sub-options waiting for Merge, and a dimmed badge next to unchecked "radar" mods and sub-options with unmerged updates, with compact 1-line tooltips.
+- **Dirty-Field Merge Indicators & Amber Apply Changes Button:** Highlights changed checkboxes, Options buttons, load-order moves, and updated builds in amber, switches the merge button to amber **Apply Changes** until merged (auto-disarming if you undo back to the exact intact merged state), and clears the persistent Merge Successful toast on any real edit or merge start.
+- **Release-Notes `i` Badge:** Shows a cyan `i` icon on mods and `.tkcl` sub-options whenever their description includes a `New in this version` section, independent of merge state.
 - **Markdown Warning Badges (Active-Only Cascade):** Surfaces a red warning triangle on `.tkcl` sub-options and parent mods whenever their description contains `[!WARNING]`, `[!CAUTION]`, or `[!RISK]` callouts. Warnings on unchecked sub-options stay visible dimmed inside Options without cascading noise onto the parent mod row.
 - **Streamlined Options Panel:** Option groups start expanded by default (configurable in Settings), and newly imported multi-option mods open directly on Options.
 
