@@ -171,6 +171,7 @@ public sealed class OutputMergeSnapshot
     public bool IsVerified { get; set; }
     public List<string> MergedModOrder { get; set; } = [];
     public string EffectiveSettingsSignature { get; set; } = string.Empty;
+    public Dictionary<string, long> OutputFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, MergedModSnapshot> MergedMods { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, MergedOptionSnapshot> MergedOptions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
@@ -267,11 +268,13 @@ public sealed partial class MergeStateStore
 
     public void RecordMerge(TkProfile profile, string? mergeOutputFolder = null, string? effectiveSettingsOverride = null)
     {
-        var outputKey = NormalizeOutputKey(mergeOutputFolder ?? TKMM.MergedOutputFolder);
+        var outputPath = mergeOutputFolder ?? TKMM.MergedOutputFolder;
+        var outputKey = NormalizeOutputKey(outputPath);
         var mergedMods = new Dictionary<string, MergedModSnapshot>(StringComparer.OrdinalIgnoreCase);
         var mergedOptions = new Dictionary<string, MergedOptionSnapshot>(StringComparer.OrdinalIgnoreCase);
         var mergedOrder = new List<string>();
         var effectiveSettings = effectiveSettingsOverride ?? ComputeEffectiveSettingsSignature(profile);
+        var outputFiles = CaptureMergedOutputFiles(outputPath);
 
         lock (SyncLock) {
             foreach (var profileMod in profile.Mods) {
@@ -309,6 +312,7 @@ public sealed partial class MergeStateStore
                 IsVerified = true,
                 MergedModOrder = mergedOrder,
                 EffectiveSettingsSignature = effectiveSettings,
+                OutputFiles = outputFiles,
                 MergedMods = mergedMods,
                 MergedOptions = mergedOptions
             };
@@ -532,17 +536,63 @@ public sealed partial class MergeStateStore
         }
     }
 
+    private static Dictionary<string, long> CaptureMergedOutputFiles(string outputPath)
+    {
+        var files = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrWhiteSpace(outputPath) || !Directory.Exists(outputPath)) {
+            return files;
+        }
+
+        foreach (var target in TKMM.MergeOutputFolderTargets) {
+            var targetPath = Path.Combine(outputPath, target);
+            try {
+                if (File.Exists(targetPath)) {
+                    var info = new FileInfo(targetPath);
+                    files[target] = info.Length;
+                }
+                else if (Directory.Exists(targetPath)) {
+                    foreach (var file in Directory.EnumerateFiles(targetPath, "*", SearchOption.AllDirectories)) {
+                        var rel = Path.GetRelativePath(outputPath, file).Replace('\\', '/');
+                        files[rel] = new FileInfo(file).Length;
+                    }
+                }
+            }
+            catch {
+                // Ignore unreadable paths; missing entries will fail integrity check below.
+            }
+        }
+
+        return files;
+    }
+
     private static bool HasIntactMergedOutputUnsafe(string outputPath, OutputMergeSnapshot snapshot)
     {
         if (!snapshot.IsVerified || snapshot.IsSeededBaseline) {
             return false;
         }
 
-        if (snapshot.MergedModOrder.Count == 0 && snapshot.MergedMods.Count == 0) {
-            return true;
+        if (snapshot.OutputFiles is null || snapshot.OutputFiles.Count == 0) {
+            return snapshot.MergedModOrder.Count == 0 && snapshot.MergedMods.Count == 0;
         }
 
-        return TryGetMergedOutputWriteTimeUtc(outputPath) is not null;
+        if (string.IsNullOrWhiteSpace(outputPath) || !Directory.Exists(outputPath)) {
+            return false;
+        }
+
+        foreach (var (relPath, expectedLength) in snapshot.OutputFiles) {
+            var fullPath = Path.Combine(outputPath, relPath.Replace('/', Path.DirectorySeparatorChar));
+            try {
+                var info = new FileInfo(fullPath);
+                if (!info.Exists || info.Length != expectedLength) {
+                    return false;
+                }
+            }
+            catch {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static HashSet<string> FindMovedIds(IReadOnlyList<string> oldOrder, IReadOnlyList<string> newOrder)
