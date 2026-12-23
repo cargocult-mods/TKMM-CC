@@ -39,6 +39,7 @@ public static class DirtyFieldConverter
     public static readonly IMultiValueConverter OptionToggleBorderBrush = new OptionToggleBorderBrushConverter();
     public static readonly IMultiValueConverter OptionToggleBackground = new OptionToggleBackgroundConverter();
     public static readonly IMultiValueConverter OptionToggleTooltip = new OptionToggleTooltipConverter();
+    public static readonly IMultiValueConverter OptionRowBorderBrush = new OptionRowBorderBrushConverter();
     public static readonly IMultiValueConverter OptionRowBackground = new OptionRowBackgroundConverter();
 
     private sealed class ApplyButtonTextConverter : IValueConverter
@@ -115,7 +116,7 @@ public static class DirtyFieldConverter
     private sealed class ModOptionsBorderBrushConverter : IMultiValueConverter
     {
         public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
-            => TryGetMod(values, out var s) && s!.IsOptionsDirty ? AmberBorder : AvaloniaProperty.UnsetValue;
+            => TryGetMod(values, out var s) && s!.IsOptionsDirty ? AmberBorder : Brushes.Transparent;
     }
 
     private sealed class ModOptionsBorderThicknessConverter : IMultiValueConverter
@@ -127,7 +128,7 @@ public static class DirtyFieldConverter
     private sealed class ModOptionsBackgroundConverter : IMultiValueConverter
     {
         public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
-            => TryGetMod(values, out var s) && s!.IsOptionsDirty ? AmberControlTint : AvaloniaProperty.UnsetValue;
+            => TryGetMod(values, out var s) && s!.IsOptionsDirty ? AmberControlTint : Brushes.Transparent;
     }
 
     private sealed class ModOptionsTooltipConverter : IMultiValueConverter
@@ -166,9 +167,15 @@ public static class DirtyFieldConverter
             => TryGetOpt(values, out var s) && s!.IsToggleDirty ? s.ToggleTooltip : null;
     }
 
+    private sealed class OptionRowBorderBrushConverter : IMultiValueConverter
+    {
+        public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
+            => TryGetOpt(values, out var s) && s!.IsContentDirty ? AmberBorder : Brushes.Transparent;
+    }
+
     private sealed class OptionRowBackgroundConverter : IMultiValueConverter
     {
         public object Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
-            => TryGetOpt(values, out var s) && s!.IsContentDirty ? AmberRowTint : AvaloniaProperty.UnsetValue;
+            => TryGetOpt(values, out var s) && s!.IsContentDirty ? AmberRowTint : Brushes.Transparent;
     }
 }

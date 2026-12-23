@@ -21,6 +21,31 @@
             <Setter Property="StretchDirection" Value="DownOnly" />
             <Setter Property="MaxWidth" Value="{Binding $parent[avaMark:MarkdownViewer].Bounds.Width}" />
         </Style>
+        <Style Selector="Button.apply-dirty">
+            <Setter Property="Background" Value="#d97706" />
+            <Setter Property="BorderBrush" Value="#f59e0b" />
+            <Setter Property="Foreground" Value="#ffffff" />
+        </Style>
+        <Style Selector="Button.apply-dirty /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#d97706" />
+            <Setter Property="BorderBrush" Value="#f59e0b" />
+            <Setter Property="Foreground" Value="#ffffff" />
+        </Style>
+        <Style Selector="Button.apply-dirty:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#b45309" />
+            <Setter Property="BorderBrush" Value="#fbbf24" />
+            <Setter Property="Foreground" Value="#ffffff" />
+        </Style>
+        <Style Selector="Button.apply-dirty:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#92400e" />
+            <Setter Property="BorderBrush" Value="#f59e0b" />
+            <Setter Property="Foreground" Value="#f3f4f6" />
+        </Style>
+        <Style Selector="Button.apply-dirty:disabled /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#78350f" />
+            <Setter Property="BorderBrush" Value="#92400e" />
+            <Setter Property="Foreground" Value="#d1d5db" />
+        </Style>
     </UserControl.Styles>
     <Grid>
         <Viewbox Name="WelcomePage"
@@ -225,20 +250,30 @@
                                             <ItemsControl ItemsSource="{Binding Options}">
                                                 <ItemsControl.ItemTemplate>
                                                     <DataTemplate x:DataType="{x:Type tk:TkModOption}">
+                                                        <Border Margin="5,2.5"
+                                                                Padding="1"
+                                                                CornerRadius="5"
+                                                                BorderThickness="1.5">
+                                                            <Border.BorderBrush>
+                                                                <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionRowBorderBrush}">
+                                                                    <Binding Path="Id" />
+                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                </MultiBinding>
+                                                            </Border.BorderBrush>
+                                                            <Border.Background>
+                                                                <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionRowBackground}">
+                                                                    <Binding Path="Id" />
+                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                </MultiBinding>
+                                                            </Border.Background>
                                                         <ToggleButton Name="OptionToggle"
                                                                       IsChecked="{Binding IsEnabled}" Padding="3"
-                                                                      Margin="5,2.5"
+                                                                      Margin="0"
                                                                       HorizontalAlignment="Stretch"
                                                                       IsHitTestVisible="{Binding CanChangeState}"
                                                                       HorizontalContentAlignment="Stretch"
                                                                       ToolTip.HorizontalOffset="8"
                                                                       ToolTip.Tip="{Binding Converter={x:Static converters:OptionGroupConverters.OptionRowTooltip}}">
-                                                            <ToggleButton.Background>
-                                                                <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionRowBackground}">
-                                                                    <Binding Path="Id" />
-                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                                                </MultiBinding>
-                                                            </ToggleButton.Background>
                                                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                                                                 <TextBlock HorizontalAlignment="Stretch"
                                                                            VerticalAlignment="Center"
@@ -317,6 +352,7 @@
                                                                 </Border>
                                                             </Grid>
                                                         </ToggleButton>
+                                                        </Border>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
                                                 <!-- <ListBox.Styles> -->
@@ -490,45 +526,45 @@
                                     <TextBlock FontSize="8" FontWeight="Bold"
                                                Text="elnk" Foreground="#000102" />
                                 </Border>
-                                <ToggleButton Grid.Column="7"
-                                              Height="20"
-                                              Margin="5,0,0,0"
-                                              Padding="3,1"
-                                              HorizontalContentAlignment="Center"
-                                              VerticalContentAlignment="Center"
-                                              IsChecked="{Binding IsEditingOptions}"
-                                              IsVisible="{Binding Mod.OptionGroups.Count}">
-                                    <ToggleButton.BorderBrush>
+                                <Border Grid.Column="7"
+                                        Margin="5,0,0,0"
+                                        Padding="1"
+                                        CornerRadius="5"
+                                        BorderThickness="1.5"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding Mod.OptionGroups.Count}">
+                                    <Border.BorderBrush>
                                         <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBorderBrush}">
                                             <Binding Path="Mod.Id" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
-                                    </ToggleButton.BorderBrush>
-                                    <ToggleButton.BorderThickness>
-                                        <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBorderThickness}">
-                                            <Binding Path="Mod.Id" />
-                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                        </MultiBinding>
-                                    </ToggleButton.BorderThickness>
-                                    <ToggleButton.Background>
+                                    </Border.BorderBrush>
+                                    <Border.Background>
                                         <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsBackground}">
                                             <Binding Path="Mod.Id" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
-                                    </ToggleButton.Background>
+                                    </Border.Background>
                                     <ToolTip.Tip>
                                         <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.ModOptionsTooltip}">
                                             <Binding Path="Mod.Id" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
                                     </ToolTip.Tip>
-                                    <ToggleButton.Content>
-                                        <StackPanel Orientation="Horizontal" Spacing="3">
-                                            <pi:Icon RenderTransform="scale(0.9)" Value="fa-sliders" />
-                                            <TextBlock FontSize="11" Text="Options" />
-                                        </StackPanel>
-                                    </ToggleButton.Content>
-                                </ToggleButton>
+                                    <ToggleButton Height="20"
+                                                  Margin="0"
+                                                  Padding="3,1"
+                                                  HorizontalContentAlignment="Center"
+                                                  VerticalContentAlignment="Center"
+                                                  IsChecked="{Binding IsEditingOptions}">
+                                        <ToggleButton.Content>
+                                            <StackPanel Orientation="Horizontal" Spacing="3">
+                                                <pi:Icon RenderTransform="scale(0.9)" Value="fa-sliders" />
+                                                <TextBlock FontSize="11" Text="Options" />
+                                            </StackPanel>
+                                        </ToggleButton.Content>
+                                    </ToggleButton>
+                                </Border>
                                 <Border Grid.Column="8"
                                         Margin="5,0,0,0"
                                         Padding="2"
@@ -615,9 +651,8 @@
                     <Button Margin="2.5"
                             Command="{Binding ApplyCommand}"
                             ToolTip.Tip="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonTooltip}}"
-                            Background="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonBackground}}"
-                            Foreground="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonForeground}}"
-                            Classes="accent"
+                            Classes.accent="{Binding !IsStackDirty, Source={x:Static pages:HomePageViewModel.MergeTracker}}"
+                            Classes.apply-dirty="{Binding IsStackDirty, Source={x:Static pages:HomePageViewModel.MergeTracker}}"
                             IsVisible="{Binding ShowApplyButton}">
                         <StackPanel Orientation="Horizontal">
                             <pi:Icon Value="fa-solid fa-list-check" />
@@ -626,9 +661,8 @@
                     </Button>
                     <Button Margin="2.5"
                             ToolTip.Tip="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonTooltip}}"
-                            Background="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonBackground}}"
-                            Foreground="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonForeground}}"
-                            Classes="accent"
+                            Classes.accent="{Binding !IsStackDirty, Source={x:Static pages:HomePageViewModel.MergeTracker}}"
+                            Classes.apply-dirty="{Binding IsStackDirty, Source={x:Static pages:HomePageViewModel.MergeTracker}}"
                             IsVisible="{Binding ShowApplyDropDown}">
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">

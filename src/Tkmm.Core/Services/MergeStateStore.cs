@@ -1294,6 +1294,7 @@ public sealed partial class PendingMergeTracker : ObservableObject
     public static event Action? StackRecipeEdited;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsStackDirty))]
     private int _stateGeneration;
 
     public StackDirtyState CurrentDirtyState {
