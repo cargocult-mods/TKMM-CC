@@ -340,7 +340,7 @@ public partial class GameBananaModBrowserViewModel : ObservableObject
     private static GameBananaFeed? GetSuggestedFeed()
     {
         try {
-            using var stream = AssetLoader.Open(new Uri("avares://Tkmm/Assets/GameBanana/Suggested.json"));
+            using var stream = AssetLoader.Open(new Uri("avares://TKMM-CC/Assets/GameBanana/Suggested.json"));
             var feed = JsonSerializer.Deserialize(stream, GameBananaFeedJsonContext.Default.GameBananaFeed)!;
             
             _ = LoadFeedThumbnails(feed);

@@ -13,8 +13,6 @@ public static class OptionGroupConverters
 {
     public static readonly IValueConverter TypeLabel = new GroupTypeLabelConverter();
 
-    public static readonly IValueConverter ShowBulkActions = new GroupShowBulkActionsConverter();
-
     public static readonly IValueConverter GroupHeaderTooltip = new GroupHeaderTooltipConverter();
 
     public static readonly IValueConverter OptionRowTooltip = new OptionRowTooltipConverter();
@@ -32,19 +30,6 @@ public static class OptionGroupConverters
                     _ => string.Empty
                 }
                 : string.Empty;
-        }
-
-        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
-            => throw new NotSupportedException();
-    }
-
-    private sealed class GroupShowBulkActionsConverter : IValueConverter
-    {
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
-        {
-            return value is TkModOptionGroup group
-                && group.Type is OptionGroupType.Multi or OptionGroupType.MultiRequired
-                && group.Options.Count >= 2;
         }
 
         public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)

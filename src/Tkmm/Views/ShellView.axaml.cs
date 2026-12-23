@@ -32,7 +32,7 @@ public partial class ShellView : AppWindow
         TitleBar.ExtendsContentIntoTitleBar = true;
         TitleBar.TitleBarHitTestType = TitleBarHitTestType.Complex;
 
-        Bitmap bitmap = new(AssetLoader.Open(new Uri("avares://Tkmm/Assets/icon.ico")));
+        Bitmap bitmap = new(AssetLoader.Open(new Uri("avares://TKMM-CC/Assets/icon.ico")));
         Icon = bitmap.CreateScaledBitmap(new PixelSize(48, 48));
 
 #if !SWITCH

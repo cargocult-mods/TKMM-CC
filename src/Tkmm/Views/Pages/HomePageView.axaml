@@ -217,27 +217,6 @@
                                                        IsVisible="{Binding Description.Length}"
                                                        Text="{Binding Description}"
                                                        TextWrapping="WrapWithOverflow" />
-                                            <StackPanel Orientation="Horizontal"
-                                                        Spacing="6"
-                                                        Margin="5,0"
-                                                        IsVisible="{Binding Converter={x:Static converters:OptionGroupConverters.ShowBulkActions}}">
-                                                <Button Padding="6,2"
-                                                        FontSize="11"
-                                                        Content="All"
-                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectAllOptionsCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Padding="6,2"
-                                                        FontSize="11"
-                                                        Content="None"
-                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectNoOptionsCommand}"
-                                                        CommandParameter="{Binding}" />
-                                                <Button Padding="6,2"
-                                                        FontSize="11"
-                                                        Content="Only Unmerged"
-                                                        ToolTip.Tip="Check only unmerged submodules (skips default-off warned modules)"
-                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectUnmergedOptionsCommand}"
-                                                        CommandParameter="{Binding}" />
-                                            </StackPanel>
                                             <Border Height="1"
                                                     Margin="5"
                                                     VerticalAlignment="Stretch"

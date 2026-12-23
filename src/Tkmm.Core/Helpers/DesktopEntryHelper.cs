@@ -17,8 +17,8 @@ public static class DesktopEntryHelper
     private const string MIME_ICON_NAME = "application-x-tkcl";
     private const string SCALABLE_APPS_DIR = "scalable/apps";
     private const string SCALABLE_MIME_DIR = "scalable/mimetypes";
-    private const string DISPLAY_NAME = "TKMM";
-    private const string STARTUP_WM_CLASS = "Tkmm";
+    private const string DISPLAY_NAME = "TKMM-CC";
+    private const string STARTUP_WM_CLASS = "TKMM-CC";
     private const string ICON_RESOURCE_NAME = "Tkmm.Core.Resources.tkmm.svg";
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);

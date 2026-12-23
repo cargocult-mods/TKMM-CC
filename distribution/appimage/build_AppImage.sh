@@ -56,7 +56,7 @@ cp distribution/appimage/AppRun "${ROOT}/AppDir/AppRun"
 cp distribution/appimage/tkmm.svg "${ROOT}/AppDir/tkmm.svg"
 cp distribution/appimage/tkmm.svg "${ROOT}/AppDir/usr/share/icons/hicolor/scalable/apps/tkmm.svg"
 cp -R "${publish_dir}/." "${ROOT}/AppDir/usr/bin/"
-chmod +x "${ROOT}/AppDir/AppRun" "${ROOT}"/AppDir/usr/bin/Tkmm*
+chmod +x "${ROOT}/AppDir/AppRun" "${ROOT}"/AppDir/usr/bin/TKMM-CC*
 
 if [ -z "${GITHUB_REPOSITORY:-}" ] || [ -z "${GITHUB_REPOSITORY_OWNER:-}" ]; then
     origin_url="$(git remote get-url origin 2>/dev/null || true)"

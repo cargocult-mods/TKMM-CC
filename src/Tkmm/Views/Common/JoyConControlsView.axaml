@@ -30,7 +30,7 @@
                            FontWeight="SemiBold"
                            Text="{ext:Locale Menu_HelpJoyConControls}" />
 
-                <Image Source="avares://Tkmm/Assets/JoyConControls.png"
+                <Image Source="avares://TKMM-CC/Assets/JoyConControls.png"
                        Stretch="Uniform"
                        MaxWidth="650"
                        HorizontalAlignment="Center" />

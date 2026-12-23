@@ -21,7 +21,7 @@ public sealed partial class SystemActions : GuardedActionGroup<SystemActions>
     [RelayCommand]
     public static async Task ShowAboutDialog()
     {
-        await using var aboutFileStream = AssetLoader.Open(new Uri("avares://Tkmm/Assets/About.md"));
+        await using var aboutFileStream = AssetLoader.Open(new Uri("avares://TKMM-CC/Assets/About.md"));
         var contents = await new StreamReader(aboutFileStream).ReadToEndAsync();
 
         contents = contents.Replace("@@version@@", App.Version);

@@ -9,7 +9,7 @@ public sealed class FontAwesomeJsonStreamProvider : IFontAwesomeUtf8JsonStreamPr
 
     public Stream GetUtf8JsonStream()
     {
-        const string iconsResourcePath = "avares://Tkmm/Assets/fa-icons.json";
+        const string iconsResourcePath = "avares://TKMM-CC/Assets/fa-icons.json";
         Uri iconsResourceUri = new(iconsResourcePath);
         return AssetLoader.Open(iconsResourceUri);
     }

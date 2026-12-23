@@ -242,6 +242,84 @@ public static class AppUpdater
         }
     }
 
+    public static string GetDefaultExecutableName(bool isWindows)
+        => isWindows ? "TKMM-CC.exe" : "TKMM-CC";
+
+    public static string GetLegacyExecutableName(bool isWindows)
+        => isWindows ? "Tkmm.exe" : "Tkmm";
+
+    public static string ResolveRestartExecutable(string executableDirectory, string? currentProcessPath, bool isWindows)
+    {
+        var defaultName = GetDefaultExecutableName(isWindows);
+        if (File.Exists(Path.Combine(executableDirectory, defaultName))) {
+            return defaultName;
+        }
+
+        var processName = Path.GetFileName(currentProcessPath) ?? string.Empty;
+
+        if (processName.EndsWith(".moldy", StringComparison.Ordinal)) {
+            processName = processName[..^6];
+        }
+
+        if (processName.Length > 0 && Path.Exists(Path.Combine(executableDirectory, processName))) {
+            return processName;
+        }
+
+        return defaultName;
+    }
+
+    public static void CleanupLegacyExecutable(
+        string cleanupDirectory,
+        string? currentProcessPath,
+        bool isWindows,
+        Func<string, bool>? isLegacyForkBinary = null)
+    {
+        var defaultName = GetDefaultExecutableName(isWindows);
+        var currentName = Path.GetFileName(currentProcessPath) ?? string.Empty;
+        if (!currentName.Equals(defaultName, StringComparison.OrdinalIgnoreCase)) {
+            return;
+        }
+
+        var legacyPath = Path.Combine(cleanupDirectory, GetLegacyExecutableName(isWindows));
+        if (!File.Exists(legacyPath)) {
+            return;
+        }
+
+        isLegacyForkBinary ??= IsLegacyForkExecutable;
+        if (!isLegacyForkBinary(legacyPath)) {
+            return;
+        }
+
+        for (var attempt = 0; attempt < 10; attempt++) {
+            try {
+                if (File.Exists(legacyPath)) {
+                    File.Delete(legacyPath);
+                }
+
+                break;
+            }
+            catch {
+                Thread.Sleep(50);
+            }
+        }
+    }
+
+    private static bool IsLegacyForkExecutable(string path)
+    {
+        if (!OperatingSystem.IsWindows()) {
+            return false;
+        }
+
+        try {
+            var productVersion = FileVersionInfo.GetVersionInfo(path).ProductVersion;
+            return !string.IsNullOrEmpty(productVersion)
+                   && productVersion.Contains("-cc.", StringComparison.OrdinalIgnoreCase);
+        }
+        catch {
+            return false;
+        }
+    }
+
     public static void Restart()
     {
         if (TryGetReplaceTarget(out var targetPath)) {
@@ -256,15 +334,7 @@ public static class AppUpdater
         }
 
         var executableDirectory = AppContext.BaseDirectory;
-        var processName = Path.GetFileName(Environment.ProcessPath) ?? string.Empty;
-
-        if (processName.EndsWith(".moldy", StringComparison.Ordinal)) {
-            processName = processName[..^6];
-        }
-
-        if (processName.Length == 0 || !Path.Exists(Path.Combine(executableDirectory, processName))) {
-            processName = OperatingSystem.IsWindows() ? "Tkmm.exe" : "Tkmm";
-        }
+        var processName = ResolveRestartExecutable(executableDirectory, Environment.ProcessPath, OperatingSystem.IsWindows());
 
         SingleInstanceAppManager.MarkRestarting();
 
@@ -288,12 +358,17 @@ public static class AppUpdater
     public static void CleanupUpdate()
     {
 #if !SWITCH
-        var cleanupDirectory = TryGetReplaceTarget(out var targetPath)
+        var isReplaceTarget = TryGetReplaceTarget(out var targetPath);
+        var cleanupDirectory = isReplaceTarget
             ? Path.GetDirectoryName(targetPath)
             : AppContext.BaseDirectory;
 
         if (string.IsNullOrEmpty(cleanupDirectory) || !Directory.Exists(cleanupDirectory)) {
             return;
+        }
+
+        if (!isReplaceTarget) {
+            CleanupLegacyExecutable(cleanupDirectory, Environment.ProcessPath, OperatingSystem.IsWindows());
         }
 
         List<string> staleEntries = [..Directory.GetFileSystemEntries(cleanupDirectory, "*.moldy")];

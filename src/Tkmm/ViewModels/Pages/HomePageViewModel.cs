@@ -130,60 +130,6 @@ public partial class HomePageViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private static void SelectAllOptions(TkModOptionGroup? group)
-    {
-        if (group is null) {
-            return;
-        }
-
-        foreach (var opt in group.Options) {
-            if (!opt.IsEnabled && opt.CanChangeState) {
-                opt.IsEnabled = true;
-            }
-        }
-    }
-
-    [RelayCommand]
-    private static void SelectNoOptions(TkModOptionGroup? group)
-    {
-        if (group is null) {
-            return;
-        }
-
-        foreach (var opt in group.Options) {
-            if (opt.IsEnabled && opt.CanChangeState) {
-                opt.IsEnabled = false;
-            }
-        }
-    }
-
-    [RelayCommand]
-    private static void SelectUnmergedOptions(TkModOptionGroup? group)
-    {
-        if (group is null) {
-            return;
-        }
-
-        // Enable safe unmerged options first (skipping default-off warned/known-bad options)
-        // so MultiRequired never blocks unchecking unchanged ones.
-        foreach (var opt in group.Options) {
-            bool want = ModWarningService.ShouldSelectForOnlyUnmerged(
-                opt, PendingMergeTracker.Shared.IsOptionPending(opt.Id));
-            if (want && !opt.IsEnabled && opt.CanChangeState) {
-                opt.IsEnabled = true;
-            }
-        }
-
-        foreach (var opt in group.Options) {
-            bool want = ModWarningService.ShouldSelectForOnlyUnmerged(
-                opt, PendingMergeTracker.Shared.IsOptionPending(opt.Id));
-            if (!want && opt.IsEnabled && opt.CanChangeState) {
-                opt.IsEnabled = false;
-            }
-        }
-    }
-
-    [RelayCommand]
     private static async Task ShowContributors()
     {
         ContentDialog dialog = new() {

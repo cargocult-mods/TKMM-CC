@@ -1,9 +1,9 @@
 [Desktop Entry]
 Version=1.0
 Type=Application
-Name=TKMM
+Name=TKMM-CC
 Comment=TotK Mod Manager
-Exec=Tkmm %u
+Exec=TKMM-CC %u
 Icon=tkmm
 MimeType=x-scheme-handler/tkmm;
 Categories=Game;

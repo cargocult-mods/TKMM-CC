@@ -10,7 +10,7 @@ An unofficial fork of [Tears of the Kingdom Mod Manager (TKMM)](https://github.c
 
 - **`master`** stays an untouched mirror of upstream [TKMM-Team/TKMM](https://github.com/TKMM-Team/TKMM).
 - **`tkmm-cc`** (default branch) applies each `cargocult` addition as its own cleanly segregated commit on top of upstream, so every change is easy to audit, easy to rebase onto new upstream releases, and easy to offer upstream as standalone pull requests.
-- **Safe side-by-side use:** Portable mod data (`.data2/`) stays next to `Tkmm.exe`, while settings (`Config.json`) stay compatible with stock TKMM (`%LOCALAPPDATA%\tkmm2`). The built-in updater is pointed at `cargocult-mods/TKMM-CC` releases so upstream TKMM updates never overwrite your fork features.
+- **Safe side-by-side use:** Portable mod data (`.data2/`) stays next to `TKMM-CC.exe`, while settings (`Config.json`) stay compatible with stock TKMM (`%LOCALAPPDATA%\tkmm2`). The built-in updater is pointed at `cargocult-mods/TKMM-CC` releases so upstream TKMM updates never overwrite your fork features.
 
 ---
 
@@ -34,7 +34,7 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - **Zero manual Pinwick ZIP juggling:** Whenever you toggle mods on or off and click **Merge**, TKMM-CC scans your enabled profile and compiles Pinwick automatically for that exact mod stack (toggleable under Settings via `EnablePinwick`, and automatically skipped if you enable a manual Pinwick mod).
 - **Clean Adventure Log lifecycle:** Pinwick leads sort to the top of Side Quests (`SortIndex` 4000+). Ask Pinwick `"Tell me everything."` for a single sequential rundown of every unstarted lead (with a dedicated branch when you already have every lead), or `"Tell me about..."` to browse by group (`Above ground.`, `Below ground.`, `Field benches.`). When a target quest starts in game, Pinwick's auto-spliced EventFlow advances `Lead -> Shelved` (queued right after the primary quest's Start banner for a compact side-of-screen Updated toast) and rolls back `Shelved -> Ready` so the lead clears cleanly out of both Active and Completed tabs.
 - **Opt-in Debug Flag Tools (`EnablePinwickDebug`):** Disabled by default so normal play stays 100% diegetic. When enabled in Settings (`Merging -> Enable Pinwick Debug Tools`), any lead declaring `debug_flags` in `extras/pinwick.json` turns its rundown crumb into a `Next.` (default) / `DEBUG` choice point and adds a top-menu `DEBUG` entry so you can toggle or set mod flags directly at any time.
-- **Editable by hand (`pinwick/`):** Lives right next to `Tkmm.exe` with no rebuild needed:
+- **Editable by hand (`pinwick/`):** Lives right next to `TKMM-CC.exe` with no rebuild needed:
   - `pinwick/dialogue.json` edits Pinwick's name, greeting lines, menu prompts, and choices live on the next Merge.
   - `pinwick/sidecars/*.json` holds lead manifests for mods that do not yet embed their own manifest (and lets local edits override an embedded manifest).
   - `pinwick/romfs/` (optional, gitignored) lets you drop unpacked TOTK files to customize Pinwick's appearance, placement, or greeting EventFlow; otherwise TKMM-CC uses its built-in 23 KB diff shell.
@@ -67,7 +67,7 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - Parses standard `[!WARNING]`, `[!CAUTION]`, and `[!RISK]` Markdown callouts (or `<!-- warning: ... -->` comments) from `Mod.Description` and `TkModOption.Description` with zero `.tkcl` format changes.
 - Surfaces a red warning triangle on flagged sub-options and cascades **only active (checked) sub-option warnings** up to the parent mod row, so turning a risky sub-option off clears the parent's red badge while keeping the dimmed warning visible inside Options.
 - Keeps warning, update, and pending-merge tooltips concise (1 line per badge, raw `[!WARNING]` and `Source: ...zip` stripped from option-row tooltips, stray `Mods` / duplicate header tooltips removed).
-- Clickable amber update arrow to launch single-mod updates directly, saved main window size/maximized state, uncapped left-pane mod title width, option groups expanded by default (configurable in Settings), newly added multi-option mods opening on Options, and quick **All / None / Only Unmerged** buttons on multi-select option groups.
+- Clickable amber update arrow to launch single-mod updates directly, saved main window size/maximized state, uncapped left-pane mod title width, option groups expanded by default (configurable in Settings), and newly added multi-option mods opening on Options.
 
 ---
 
@@ -83,7 +83,7 @@ Each upcoming feature will land as its own segregated patch on top of upstream T
 
 ## Downloads & Usage
 
-Download the latest build for your platform from [GitHub Releases](https://github.com/cargocult-mods/TKMM-CC/releases/latest), extract it into its own folder (e.g. alongside your existing TKMM folder), and run `Tkmm.exe`.
+Download the latest build for your platform from [GitHub Releases](https://github.com/cargocult-mods/TKMM-CC/releases/latest), extract it into its own folder (e.g. alongside your existing TKMM folder), and run `TKMM-CC.exe`.
 
 ---
 

@@ -17,7 +17,7 @@ public sealed class TkThumbnailProvider(Bitmap defaultThumbnail) : ITkThumbnailP
 
     static TkThumbnailProvider()
     {
-        using var defaultThumbnailBitmapStream = AssetLoader.Open(new Uri("avares://Tkmm/Assets/DefaultThumbnail.jpg"));
+        using var defaultThumbnailBitmapStream = AssetLoader.Open(new Uri("avares://TKMM-CC/Assets/DefaultThumbnail.jpg"));
         Bitmap defaultThumbnailBitmap = new(defaultThumbnailBitmapStream);
         Instance = new TkThumbnailProvider(defaultThumbnailBitmap);
     }

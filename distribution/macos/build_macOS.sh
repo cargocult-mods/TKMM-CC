@@ -4,9 +4,10 @@ set -eu
 cd "$(dirname "$0")/../.."
 ROOT="$(pwd)"
 
-APP_NAME="TKMM"
+APP_NAME="TKMM-CC"
 LONG_APP_NAME="TotK Mod Manager"
-HOST_NAME="Tkmm"
+HOST_NAME="TKMM-CC"
+PACKAGE_PREFIX="Tkmm"
 PROJECT="src/Tkmm/Tkmm.csproj"
 AUTHOR_NAME="TKMM-Team and Contributors"
 ICNS_PATH="distribution/macos/Tkmm.icns"
@@ -284,7 +285,7 @@ create_dmg() {
 
 publish_osx() {
     rid="$1"
-    package="${HOST_NAME}-${rid}"
+    package="${PACKAGE_PREFIX}-${rid}"
     publish_dir="${OUT_DIR}/${package}_build"
     app_dir="${OUT_DIR}/${APP_NAME}.app"
     zip_path="${OUT_DIR}/${package}.zip"
