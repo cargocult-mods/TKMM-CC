@@ -36,53 +36,61 @@ public sealed record PendingMergeStatus(
 
     private string FormatModTooltip() => IsChecked
         ? Reason switch {
-            PendingMergeReason.New => "Not yet merged (new in stack)",
-            PendingMergeReason.ChangedSinceLastMerge => "Not yet merged (changed since last merge)",
-            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Not yet merged", PreviousVersion, CurrentVersion, suffix: null),
-            PendingMergeReason.ContentUpdated => "Not yet merged (mod files updated)",
-            PendingMergeReason.OptionsChanged => "Not yet merged (options changed)",
+            PendingMergeReason.New => "Unmerged (new)",
+            PendingMergeReason.ChangedSinceLastMerge => "Unmerged (changed)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Unmerged", PreviousVersion, CurrentVersion, suffix: null),
+            PendingMergeReason.ContentUpdated => "Unmerged (files updated)",
+            PendingMergeReason.OptionsChanged => "Unmerged (options changed)",
             _ => string.Empty
         }
         : Reason switch {
             PendingMergeReason.New => "Never merged (unchecked)",
-            PendingMergeReason.ChangedSinceLastMerge => "Unmerged change since last merge (unchecked)",
-            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Unmerged update", PreviousVersion, CurrentVersion, suffix: ", unchecked"),
-            PendingMergeReason.ContentUpdated => "Unmerged update (mod files updated, unchecked)",
-            PendingMergeReason.OptionsChanged => "Unmerged change (options changed, unchecked)",
+            PendingMergeReason.ChangedSinceLastMerge => "Changed (unchecked)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate(null, PreviousVersion, CurrentVersion, suffix: "unchecked"),
+            PendingMergeReason.ContentUpdated => "Updated (unchecked)",
+            PendingMergeReason.OptionsChanged => "Options changed (unchecked)",
             _ => string.Empty
         };
 
     private string FormatSubmoduleTooltip() => IsChecked
         ? Reason switch {
-            PendingMergeReason.New => "Not yet merged (newly enabled submodule)",
-            PendingMergeReason.ChangedSinceLastMerge => "Not yet merged (submodule changed since last merge)",
-            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Not yet merged", PreviousVersion, CurrentVersion, suffix: null),
-            PendingMergeReason.ContentUpdated => "Not yet merged (submodule updated)",
+            PendingMergeReason.New => "Unmerged (new)",
+            PendingMergeReason.ChangedSinceLastMerge => "Unmerged (changed)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Unmerged", PreviousVersion, CurrentVersion, suffix: null),
+            PendingMergeReason.ContentUpdated => "Unmerged (updated)",
             _ => string.Empty
         }
         : Reason switch {
-            PendingMergeReason.New => "Never merged (unchecked submodule)",
-            PendingMergeReason.ChangedSinceLastMerge => "Unmerged submodule change since last merge (unchecked)",
-            PendingMergeReason.VersionUpdated => FormatVersionUpdate("Unmerged submodule update", PreviousVersion, CurrentVersion, suffix: ", unchecked"),
-            PendingMergeReason.ContentUpdated => "Unmerged submodule update (files changed, unchecked)",
+            PendingMergeReason.New => "Never merged (unchecked)",
+            PendingMergeReason.ChangedSinceLastMerge => "Changed (unchecked)",
+            PendingMergeReason.VersionUpdated => FormatVersionUpdate(null, PreviousVersion, CurrentVersion, suffix: "unchecked"),
+            PendingMergeReason.ContentUpdated => "Updated (unchecked)",
             _ => string.Empty
         };
 
-    private static string FormatVersionUpdate(string prefix, string? oldVer, string? newVer, string? suffix)
+    private static string FormatVersionUpdate(string? prefix, string? oldVer, string? newVer, string? suffix)
     {
         var oldLabel = NormalizeVersionLabel(oldVer);
         var newLabel = NormalizeVersionLabel(newVer);
-        var tail = suffix ?? string.Empty;
 
+        string versionPart;
         if (oldLabel is not null && newLabel is not null && !oldLabel.Equals(newLabel, StringComparison.OrdinalIgnoreCase)) {
-            return $"{prefix} ({oldLabel} -> {newLabel}{tail})";
+            versionPart = $"{oldLabel} -> {newLabel}";
+        }
+        else if (newLabel is not null) {
+            versionPart = newLabel;
+        }
+        else {
+            versionPart = "updated";
         }
 
-        if (newLabel is not null) {
-            return $"{prefix} ({newLabel}{tail})";
+        if (string.IsNullOrEmpty(prefix)) {
+            return string.IsNullOrEmpty(suffix) ? versionPart : $"{versionPart} ({suffix})";
         }
 
-        return string.IsNullOrEmpty(tail) ? $"{prefix} (updated)" : $"{prefix} (updated{tail})";
+        return string.IsNullOrEmpty(suffix)
+            ? $"{prefix} ({versionPart})"
+            : $"{prefix} ({versionPart}, {suffix})";
     }
 
     private static string? NormalizeVersionLabel(string? version)

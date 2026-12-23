@@ -76,8 +76,7 @@
                          DragDrop.AllowDrop="True"
                          ItemsSource="{Binding ModManager.CurrentProfile.Mods}"
                          SelectedItem="{Binding ModManager.CurrentProfile.Selected}"
-                         SelectionMode="AlwaysSelected"
-                         ToolTip.Tip="Mods">
+                         SelectionMode="AlwaysSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
                             <Grid ColumnDefinitions="*,Auto">
@@ -133,8 +132,7 @@
                      Classes="ModDragDropListBox"
                      DragDrop.AllowDrop="True"
                      ItemsSource="{Binding FilteredMods}"
-                     SelectionMode="AlwaysSelected"
-                     ToolTip.Tip="All Mods">
+                     SelectionMode="AlwaysSelected">
                 <ListBox.ItemTemplate>
                     <DataTemplate DataType="{x:Type tk:TkMod}">
                         <Grid ColumnDefinitions="*,Auto,Auto">

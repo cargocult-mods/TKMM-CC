@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -7,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Tkmm.Components;
 using Tkmm.Models;
 using Tkmm.ViewModels;
+using Tkmm.ViewModels.Pages;
 using Tkmm.Wizard;
 using TkSharp.Core;
 #if SWITCH
@@ -17,6 +19,11 @@ namespace Tkmm.Views;
 
 public partial class ShellView : AppWindow
 {
+#if !SWITCH
+    private double _lastNormalWidth;
+    private double _lastNormalHeight;
+#endif
+
     public ShellView()
     {
         InitializeComponent();
@@ -27,6 +34,12 @@ public partial class ShellView : AppWindow
 
         Bitmap bitmap = new(AssetLoader.Open(new Uri("avares://Tkmm/Assets/icon.ico")));
         Icon = bitmap.CreateScaledBitmap(new PixelSize(48, 48));
+
+#if !SWITCH
+        RestoreWindowLayout();
+        Resized += OnWindowResized;
+        Closing += OnWindowClosing;
+#endif
 
         PageManager.Shared.PropertyChanged += (_, e) => {
             if (e.PropertyName == nameof(PageManager.Current)) {
@@ -47,6 +60,56 @@ public partial class ShellView : AppWindow
         LoadReboot2Config();
 #endif
     }
+
+#if !SWITCH
+    private void RestoreWindowLayout()
+    {
+        var layout = HomePageViewModel.Layout;
+        if (layout.WindowWidth is { } savedW && savedW >= MinWidth && !double.IsNaN(savedW) && !double.IsInfinity(savedW)) {
+            Width = savedW;
+        }
+        if (layout.WindowHeight is { } savedH && savedH >= MinHeight && !double.IsNaN(savedH) && !double.IsInfinity(savedH)) {
+            Height = savedH;
+        }
+
+        _lastNormalWidth = Width;
+        _lastNormalHeight = Height;
+
+        if (layout.WindowMaximized) {
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void OnWindowResized(object? sender, WindowResizedEventArgs e)
+    {
+        if (WindowState == WindowState.Normal
+            && e.ClientSize.Width >= MinWidth
+            && e.ClientSize.Height >= MinHeight) {
+            _lastNormalWidth = e.ClientSize.Width;
+            _lastNormalHeight = e.ClientSize.Height;
+        }
+    }
+
+    private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
+    {
+        try {
+            var layout = HomePageViewModel.Layout;
+            layout.WindowMaximized = WindowState == WindowState.Maximized;
+            if (WindowState == WindowState.Normal && Bounds.Width >= MinWidth && Bounds.Height >= MinHeight) {
+                layout.WindowWidth = Bounds.Width;
+                layout.WindowHeight = Bounds.Height;
+            }
+            else if (_lastNormalWidth >= MinWidth && _lastNormalHeight >= MinHeight) {
+                layout.WindowWidth = _lastNormalWidth;
+                layout.WindowHeight = _lastNormalHeight;
+            }
+            layout.Save();
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogWarning(ex, "Could not save window size layout.");
+        }
+    }
+#endif
 
 #if  SWITCH
     private async void LoadReboot2Config()

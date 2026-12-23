@@ -36,6 +36,15 @@ public static partial class ModWarningService
     [GeneratedRegex(@"^\s*>\s?(.*)$")]
     private static partial Regex BlockquoteLineRegex();
 
+    [GeneratedRegex(@"^\s*\[[^\]]+\]\s*")]
+    private static partial Regex LeadingSlotTagRegex();
+
+    [GeneratedRegex(@"\s*\(v\d+(?:\.\d+)*[a-z]?\)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingVersionTagRegex();
+
+    [GeneratedRegex(@"(?:\s|^)Source:\s+[^\r\n]+?\.(?:zip|tkcl|7z|rar)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex TrailingSourceZipRegex();
+
     public static IReadOnlyList<string> ExtractWarnings(string? markdown)
     {
         if (string.IsNullOrWhiteSpace(markdown)) {
@@ -98,6 +107,45 @@ public static partial class ModWarningService
         return results;
     }
 
+    /// <summary>
+    /// Strips raw [!WARNING]/[!CAUTION]/[!RISK] callouts, HTML warning comments, and trailing
+    /// "Source: foo.zip" boilerplate so option row hover tooltips stay clean and non-repetitive.
+    /// </summary>
+    public static string? StripWarningAndSourceBoilerplate(string? description)
+    {
+        if (string.IsNullOrWhiteSpace(description)) {
+            return null;
+        }
+
+        var normalized = HtmlCommentWarningRegex().Replace(
+            description.Replace("\r\n", "\n").Replace('\r', '\n'),
+            string.Empty);
+
+        var lines = normalized.Split('\n');
+        List<string> kept = [];
+
+        for (int i = 0; i < lines.Length; i++) {
+            var line = lines[i];
+            if (CalloutHeaderRegex().IsMatch(line)) {
+                bool isBlockquote = line.TrimStart().StartsWith('>');
+                if (isBlockquote) {
+                    while (i + 1 < lines.Length && !CalloutHeaderRegex().IsMatch(lines[i + 1]) && BlockquoteLineRegex().IsMatch(lines[i + 1])) {
+                        i++;
+                    }
+                }
+                continue;
+            }
+
+            var trimmed = TrailingSourceZipRegex().Replace(line, string.Empty).Trim();
+            if (!string.IsNullOrEmpty(trimmed)) {
+                kept.Add(trimmed);
+            }
+        }
+
+        var result = string.Join("\n", kept).Trim();
+        return string.IsNullOrEmpty(result) ? null : result;
+    }
+
     public static OptionWarningStatus GetOptionWarning(TkProfileMod? profileMod, TkModOption option)
     {
         var warnings = ExtractWarnings(option.Description);
@@ -107,77 +155,84 @@ public static partial class ModWarningService
             return new OptionWarningStatus(option.Id, HasWarning: false, IsChecked: isChecked, warnings, string.Empty);
         }
 
-        var sb = new StringBuilder();
-        sb.Append(isChecked ? "Warning" : "Warning (unchecked)");
-        sb.Append(":\n");
-        for (int i = 0; i < warnings.Count; i++) {
-            if (i > 0) sb.Append('\n');
-            sb.Append("• ").Append(warnings[i]);
+        string tooltip;
+        if (warnings.Count == 1) {
+            tooltip = isChecked ? warnings[0] : $"{warnings[0]} (unchecked)";
+        }
+        else {
+            var sb = new StringBuilder();
+            for (int i = 0; i < warnings.Count; i++) {
+                if (i > 0) sb.Append('\n');
+                sb.Append("• ").Append(warnings[i]);
+            }
+            if (!isChecked) {
+                sb.Append(" (unchecked)");
+            }
+            tooltip = sb.ToString();
         }
 
-        return new OptionWarningStatus(option.Id, HasWarning: true, IsChecked: isChecked, warnings, sb.ToString());
+        return new OptionWarningStatus(option.Id, HasWarning: true, IsChecked: isChecked, warnings, tooltip);
     }
 
+    /// <summary>
+    /// Computes mod-level warning status. Only mod-level warnings and warnings on CHECKED
+    /// submodules cascade up to the parent mod row (turning a risky submodule off clears
+    /// the parent's red badge).
+    /// </summary>
     public static ModWarningStatus GetModWarning(TkProfileMod profileMod)
     {
         var mod = profileMod.Mod;
         var modWarnings = ExtractWarnings(mod.Description);
 
         List<(string OptionName, IReadOnlyList<string> Warnings)> activeOptWarnings = [];
-        List<(string OptionName, IReadOnlyList<string> Warnings)> inactiveOptWarnings = [];
 
         foreach (var group in mod.OptionGroups) {
             foreach (var opt in group.Options) {
-                var optWarnings = ExtractWarnings(opt.Description);
-                if (optWarnings.Count == 0) {
+                if (!IsOptionSelected(profileMod, opt)) {
                     continue;
                 }
 
-                bool optChecked = IsOptionSelected(profileMod, opt);
-                if (optChecked) {
+                var optWarnings = ExtractWarnings(opt.Description);
+                if (optWarnings.Count > 0) {
                     activeOptWarnings.Add((opt.Name, optWarnings));
-                }
-                else {
-                    inactiveOptWarnings.Add((opt.Name, optWarnings));
                 }
             }
         }
 
-        if (modWarnings.Count == 0 && activeOptWarnings.Count == 0 && inactiveOptWarnings.Count == 0) {
+        if (modWarnings.Count == 0 && activeOptWarnings.Count == 0) {
             return new ModWarningStatus(mod.Id, HasWarning: false, IsActive: false, string.Empty);
         }
 
-        bool isActive = profileMod.IsEnabled && (modWarnings.Count > 0 || activeOptWarnings.Count > 0);
-        var sb = new StringBuilder();
+        bool isActive = profileMod.IsEnabled;
+        List<string> items = [];
 
-        if (modWarnings.Count > 0) {
-            sb.Append(profileMod.IsEnabled ? "Mod warnings:" : "Mod warnings (mod unchecked):");
-            foreach (var w in modWarnings) {
-                sb.Append("\n• ").Append(w);
+        foreach (var w in modWarnings) {
+            items.Add(w);
+        }
+
+        foreach (var (name, warns) in activeOptWarnings) {
+            var shortName = ShortenOptionName(name);
+            foreach (var w in warns) {
+                items.Add(string.IsNullOrEmpty(shortName) ? w : $"{shortName}: {w}");
             }
         }
 
-        if (activeOptWarnings.Count > 0) {
-            if (sb.Length > 0) sb.Append("\n\n");
-            sb.Append(profileMod.IsEnabled ? "Submodule warnings:" : "Submodule warnings (mod unchecked):");
-            foreach (var (name, warns) in activeOptWarnings) {
-                foreach (var w in warns) {
-                    sb.Append("\n• ").Append(name).Append(": ").Append(w);
-                }
-            }
+        string tooltip = items.Count == 1
+            ? (isActive ? items[0] : $"{items[0]} (mod unchecked)")
+            : string.Join("\n", items.Select(static x => $"• {x}")) + (isActive ? string.Empty : "\n(mod unchecked)");
+
+        return new ModWarningStatus(mod.Id, HasWarning: true, IsActive: isActive, tooltip);
+    }
+
+    private static string ShortenOptionName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) {
+            return string.Empty;
         }
 
-        if (inactiveOptWarnings.Count > 0) {
-            if (sb.Length > 0) sb.Append("\n\n");
-            sb.Append("Unchecked submodule warnings:");
-            foreach (var (name, warns) in inactiveOptWarnings) {
-                foreach (var w in warns) {
-                    sb.Append("\n• ").Append(name).Append(" (unchecked): ").Append(w);
-                }
-            }
-        }
-
-        return new ModWarningStatus(mod.Id, HasWarning: true, IsActive: isActive, sb.ToString());
+        var s = LeadingSlotTagRegex().Replace(name.Trim(), string.Empty);
+        s = TrailingVersionTagRegex().Replace(s, string.Empty);
+        return s.Trim();
     }
 
     private static bool IsOptionSelected(TkProfileMod? profileMod, TkModOption option)

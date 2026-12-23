@@ -24,7 +24,11 @@ public static class LocalModUpdateBadgeConverter
         {
             if (values.Count > 0 && values[0] is Ulid id
                 && LocalModUpdateTracker.Shared.TryGetUpdate(id, out var candidate) && candidate is not null) {
-                return $"Update available: {candidate.CurrentVersionLabel} -> {candidate.NewVersionLabel} ({candidate.CandidateFileName})";
+                if (!string.Equals(candidate.CurrentVersionLabel, candidate.NewVersionLabel, StringComparison.OrdinalIgnoreCase)) {
+                    return $"Update: {candidate.CurrentVersionLabel} -> {candidate.NewVersionLabel}";
+                }
+
+                return $"Update: {candidate.CandidateFileName}";
             }
 
             return null;

@@ -158,6 +158,20 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Application")]
     private bool _checkLocalModUpdatesOnStartup = true;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_ExpandModOptionGroupsByDefault",
+        Description = "Config_ExpandModOptionGroupsByDefaultDescription",
+        Group = "ConfigSection_Application")]
+    private bool _expandModOptionGroupsByDefault = true;
+
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_OpenNewModsOnOptionsTab",
+        Description = "Config_OpenNewModsOnOptionsTabDescription",
+        Group = "ConfigSection_Application")]
+    private bool _openNewModsOnOptionsTab = true;
+
 #if SWITCH
     // ReSharper disable once MemberCanBeMadeStatic.Global
     [JsonIgnore]

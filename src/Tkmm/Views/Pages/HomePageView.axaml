@@ -80,7 +80,7 @@
             <Grid Grid.RowSpan="2" RowDefinitions="Auto,*">
                 <Grid Name="TitleGrid"
                       Margin="0,0,0,15"
-                      ColumnDefinitions="Auto,Auto,*"
+                      ColumnDefinitions="Auto,*,Auto"
                       RowDefinitions="Auto,Auto">
                     <ToggleButton Width="25"
                                   Height="25"
@@ -101,13 +101,13 @@
                                VerticalAlignment="Center"
                                FontSize="18"
                                Margin="0,0,5,0"
-                               MaxWidth="250"
                                FontWeight="Medium"
                                Text="{Binding ModManager.CurrentProfile.Selected.Mod.Name}"
                                TextTrimming="CharacterEllipsis"
                                ToolTip.Tip="{Binding ModManager.CurrentProfile.Selected.Mod.Name}" />
                     <TextBlock Grid.Column="2"
                                VerticalAlignment="Center"
+                               Margin="5,0,0,0"
                                FontFamily="{StaticResource UbuntuMono}"
                                Text="{Binding ModManager.CurrentProfile.Selected.Mod.Version, StringFormat='{}[v{0}]'}" />
                     <StackPanel Grid.Row="1"
@@ -201,29 +201,13 @@
                                     <Expander Padding="5" Name="OptionGroupRoot" IsExpanded="{Binding IsEditing}">
                                         <Expander.Header>
                                             <StackPanel Background="Transparent" Orientation="Horizontal"
-                                                        ToolTip.HorizontalOffset="8">
+                                                        ToolTip.HorizontalOffset="8"
+                                                        ToolTip.Tip="{Binding Converter={x:Static converters:OptionGroupConverters.GroupHeaderTooltip}}">
                                                 <pi:Icon Margin="0,0,5,0" Value="{Binding IconName}"
                                                          IsVisible="{Binding IconName, Converter={x:Static ObjectConverters.IsNotNull}}" />
-                                                <TextBlock>
-                                                    <Run Text="{Binding Name}" />
-                                                    <Run Text="{Binding Type, Mode=OneWay, StringFormat='({0})'}" />
-                                                </TextBlock>
-                                                <ToolTip.Tip>
-                                                    <StackPanel>
-                                                        <TextBlock Margin="0,0,0,5"
-                                                                   IsVisible="{Binding Description.Length}"
-                                                                   Text="{Binding Description}"
-                                                                   TextWrapping="WrapWithOverflow" />
-                                                        <Border HorizontalAlignment="Stretch"
-                                                                VerticalAlignment="Center"
-                                                                BoxShadow="2 2 30 1 #30000000"
-                                                                CornerRadius="5">
-                                                            <Border ClipToBounds="True" CornerRadius="5">
-                                                                <Image Source="{Binding Thumbnail.Bitmap}" />
-                                                            </Border>
-                                                        </Border>
-                                                    </StackPanel>
-                                                </ToolTip.Tip>
+                                                <TextBlock Text="{Binding Name}" />
+                                                <TextBlock Opacity="0.65"
+                                                           Text="{Binding Type, Mode=OneWay, Converter={x:Static converters:OptionGroupConverters.TypeLabel}}" />
                                             </StackPanel>
                                         </Expander.Header>
                                         <StackPanel Spacing="5">
@@ -233,6 +217,27 @@
                                                        IsVisible="{Binding Description.Length}"
                                                        Text="{Binding Description}"
                                                        TextWrapping="WrapWithOverflow" />
+                                            <StackPanel Orientation="Horizontal"
+                                                        Spacing="6"
+                                                        Margin="5,0"
+                                                        IsVisible="{Binding Converter={x:Static converters:OptionGroupConverters.ShowBulkActions}}">
+                                                <Button Padding="6,2"
+                                                        FontSize="11"
+                                                        Content="All"
+                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectAllOptionsCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Padding="6,2"
+                                                        FontSize="11"
+                                                        Content="None"
+                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectNoOptionsCommand}"
+                                                        CommandParameter="{Binding}" />
+                                                <Button Padding="6,2"
+                                                        FontSize="11"
+                                                        Content="Only Unmerged"
+                                                        ToolTip.Tip="Check only submodules with unmerged changes"
+                                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectUnmergedOptionsCommand}"
+                                                        CommandParameter="{Binding}" />
+                                            </StackPanel>
                                             <Border Height="1"
                                                     Margin="5"
                                                     VerticalAlignment="Stretch"
@@ -247,7 +252,8 @@
                                                                       HorizontalAlignment="Stretch"
                                                                       IsHitTestVisible="{Binding CanChangeState}"
                                                                       HorizontalContentAlignment="Stretch"
-                                                                      ToolTip.HorizontalOffset="8">
+                                                                      ToolTip.HorizontalOffset="8"
+                                                                      ToolTip.Tip="{Binding Converter={x:Static converters:OptionGroupConverters.OptionRowTooltip}}">
                                                             <Grid ColumnDefinitions="*,Auto,Auto,Auto">
                                                                 <TextBlock HorizontalAlignment="Stretch"
                                                                            VerticalAlignment="Center"
@@ -315,22 +321,6 @@
                                                                     <pi:Icon Value="fa-regular fa-circle-check" />
                                                                 </Button>
                                                             </Grid>
-                                                            <ToolTip.Tip>
-                                                                <StackPanel>
-                                                                    <TextBlock Margin="0,0,0,5"
-                                                                               IsVisible="{Binding Description.Length}"
-                                                                               Text="{Binding Description}"
-                                                                               TextWrapping="WrapWithOverflow" />
-                                                                    <Border HorizontalAlignment="Stretch"
-                                                                            VerticalAlignment="Center"
-                                                                            BoxShadow="2 2 30 1 #30000000"
-                                                                            CornerRadius="5">
-                                                                        <Border ClipToBounds="True" CornerRadius="5">
-                                                                            <Image Source="{Binding Thumbnail.Bitmap}" />
-                                                                        </Border>
-                                                                    </Border>
-                                                                </StackPanel>
-                                                            </ToolTip.Tip>
                                                         </ToggleButton>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
@@ -369,8 +359,7 @@
                          DragDrop.AllowDrop="True"
                          ItemsSource="{Binding ModManager.CurrentProfile.Mods}"
                          SelectedItem="{Binding ModManager.CurrentProfile.Selected}"
-                         SelectionMode="AlwaysSelected"
-                         ToolTip.Tip="Mods">
+                         SelectionMode="AlwaysSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
                             <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
@@ -410,14 +399,7 @@
                                 <TextBlock VerticalAlignment="Center"
                                            Background="Transparent"
                                            Text="{Binding Mod.Name}"
-                                           TextTrimming="CharacterEllipsis">
-                                    <ToolTip.Tip>
-                                        <MultiBinding Converter="{x:Static converters:ModVersionFormatConverter.Tooltip}">
-                                            <Binding Path="Mod.Name" />
-                                            <Binding Path="Mod.Version" />
-                                        </MultiBinding>
-                                    </ToolTip.Tip>
-                                </TextBlock>
+                                           TextTrimming="CharacterEllipsis" />
                                 <TextBlock Grid.Column="1"
                                            Margin="4,0,0,0"
                                            VerticalAlignment="Center"
@@ -426,16 +408,20 @@
                                            Opacity="0.7"
                                            IsVisible="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).Config.ShowModVersionInList}"
                                            Text="{Binding Mod.Version, Converter={x:Static converters:ModVersionFormatConverter.Suffix}}" />
-                                <Border Grid.Column="2"
+                                <Button Grid.Column="2"
                                         VerticalAlignment="Center"
                                         Padding="2" Margin="4,0,0,0"
-                                        Background="Transparent">
-                                    <Border.IsVisible>
+                                        Background="Transparent"
+                                        BorderThickness="0"
+                                        Cursor="Hand"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).CheckModUpdateCommand}"
+                                        CommandParameter="{Binding}">
+                                    <Button.IsVisible>
                                         <MultiBinding Converter="{x:Static converters:LocalModUpdateBadgeConverter.HasUpdate}">
                                             <Binding Path="Mod.Id" />
                                             <Binding Path="ScanGeneration" Source="{x:Static pages:HomePageViewModel.UpdateTracker}" />
                                         </MultiBinding>
-                                    </Border.IsVisible>
+                                    </Button.IsVisible>
                                     <ToolTip.Tip>
                                         <MultiBinding Converter="{x:Static converters:LocalModUpdateBadgeConverter.Tooltip}">
                                             <Binding Path="Mod.Id" />
@@ -443,7 +429,7 @@
                                         </MultiBinding>
                                     </ToolTip.Tip>
                                     <pi:Icon FontSize="13" Foreground="#f5a623" Value="fa-solid fa-circle-arrow-up" />
-                                </Border>
+                                </Button>
                                 <Border Grid.Column="3"
                                         VerticalAlignment="Center"
                                         Padding="2" Margin="4,0,0,0"

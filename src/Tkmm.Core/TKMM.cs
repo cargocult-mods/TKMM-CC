@@ -87,7 +87,25 @@ public static class TKMM
             await resolveThumbnail;
         }
 
+        var targetProfile = profile ?? ModManager.CurrentProfile;
+        bool existedInProfile = targetProfile is not null && targetProfile.Mods.Any(pm => pm.Mod.Id == mod.Id);
+
+        if (Config.Shared.ExpandModOptionGroupsByDefault) {
+            foreach (var group in mod.OptionGroups) {
+                group.IsEditing = true;
+            }
+        }
+
         ModManager.Import(mod, profile);
+
+        if (!existedInProfile
+            && Config.Shared.OpenNewModsOnOptionsTab
+            && mod.OptionGroups.Count > 0
+            && (profile ?? ModManager.CurrentProfile) is { } activeProfile
+            && activeProfile.Mods.FirstOrDefault(pm => pm.Mod.Id == mod.Id) is { } importedProfileMod) {
+            importedProfileMod.IsEditingOptions = true;
+        }
+
         PendingMergeTracker.Shared.InvalidateAndRefresh(mod.Id, profile ?? ModManager.CurrentProfile);
 
 #if !SWITCH

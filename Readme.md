@@ -63,9 +63,11 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - Seeds a clean first-run baseline against your existing merged output timestamps and clears checked badges automatically once **Merge** succeeds.
 - Available as a standalone upstream-ready branch: [`feature/pending-merge-indicator`](https://github.com/cargocult-mods/TKMM-CC/tree/feature/pending-merge-indicator).
 
-### 7. Cascaded Markdown Warning Badges
+### 7. Markdown Warning Badges, Quiet Tooltips & Options UX
 - Parses standard `[!WARNING]`, `[!CAUTION]`, and `[!RISK]` Markdown callouts (or `<!-- warning: ... -->` comments) from `Mod.Description` and `TkModOption.Description` with zero `.tkcl` format changes.
-- Surfaces a red warning triangle on flagged sub-options and cascades it up to the parent mod row (bright when the mod or any checked sub-option carries a warning; dimmed when only unchecked sub-options carry warnings), with full risk details on hover.
+- Surfaces a red warning triangle on flagged sub-options and cascades **only active (checked) sub-option warnings** up to the parent mod row, so turning a risky sub-option off clears the parent's red badge while keeping the dimmed warning visible inside Options.
+- Keeps warning, update, and pending-merge tooltips concise (1 line per badge, raw `[!WARNING]` and `Source: ...zip` stripped from option-row tooltips, stray `Mods` / duplicate header tooltips removed).
+- Clickable amber update arrow to launch single-mod updates directly, saved main window size/maximized state, uncapped left-pane mod title width, option groups expanded by default (configurable in Settings), newly added multi-option mods opening on Options, and quick **All / None / Only Unmerged** buttons on multi-select option groups.
 
 ---
 

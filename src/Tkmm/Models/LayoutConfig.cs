@@ -23,6 +23,10 @@ public partial class LayoutConfig : ObservableObject
     public GridUnitType RightPanelGridUnitType { get; set; } = GridUnitType.Star;
     public double RightPanelValue { get; set; } = 0.75;
 
+    public double? WindowWidth { get; set; }
+    public double? WindowHeight { get; set; }
+    public bool WindowMaximized { get; set; }
+
     [ObservableProperty]
     [property: JsonIgnore]
     private GridLength _topPanel = GridLength.Star;
