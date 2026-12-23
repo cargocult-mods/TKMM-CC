@@ -164,15 +164,20 @@ public partial class HomePageViewModel : ObservableObject
             return;
         }
 
-        // Enable newly updated/unmerged options first so MultiRequired never blocks unchecking unchanged ones.
+        // Enable safe unmerged options first (skipping default-off warned/known-bad options)
+        // so MultiRequired never blocks unchecking unchanged ones.
         foreach (var opt in group.Options) {
-            if (PendingMergeTracker.Shared.IsOptionPending(opt.Id) && !opt.IsEnabled && opt.CanChangeState) {
+            bool want = ModWarningService.ShouldSelectForOnlyUnmerged(
+                opt, PendingMergeTracker.Shared.IsOptionPending(opt.Id));
+            if (want && !opt.IsEnabled && opt.CanChangeState) {
                 opt.IsEnabled = true;
             }
         }
 
         foreach (var opt in group.Options) {
-            if (!PendingMergeTracker.Shared.IsOptionPending(opt.Id) && opt.IsEnabled && opt.CanChangeState) {
+            bool want = ModWarningService.ShouldSelectForOnlyUnmerged(
+                opt, PendingMergeTracker.Shared.IsOptionPending(opt.Id));
+            if (!want && opt.IsEnabled && opt.CanChangeState) {
                 opt.IsEnabled = false;
             }
         }

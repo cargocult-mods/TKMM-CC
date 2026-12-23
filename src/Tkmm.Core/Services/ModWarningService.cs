@@ -146,6 +146,24 @@ public static partial class ModWarningService
         return string.IsNullOrEmpty(result) ? null : result;
     }
 
+    /// <summary>
+    /// Decides whether the "Only Unmerged" bulk action should enable an option.
+    /// Skips default-off options carrying a warning (e.g. known-bad/on-hold modules)
+    /// so one click never silently re-enables broken modules.
+    /// </summary>
+    public static bool ShouldSelectForOnlyUnmerged(TkModOption option, bool isPending)
+    {
+        if (!isPending) {
+            return false;
+        }
+
+        if (!option.IsDefaultSelected && ExtractWarnings(option.Description).Count > 0) {
+            return false;
+        }
+
+        return true;
+    }
+
     public static OptionWarningStatus GetOptionWarning(TkProfileMod? profileMod, TkModOption option)
     {
         var warnings = ExtractWarnings(option.Description);

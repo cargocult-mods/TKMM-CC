@@ -234,7 +234,7 @@
                                                 <Button Padding="6,2"
                                                         FontSize="11"
                                                         Content="Only Unmerged"
-                                                        ToolTip.Tip="Check only submodules with unmerged changes"
+                                                        ToolTip.Tip="Check only unmerged submodules (skips default-off warned modules)"
                                                         Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).SelectUnmergedOptionsCommand}"
                                                         CommandParameter="{Binding}" />
                                             </StackPanel>
