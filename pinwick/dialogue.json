@@ -82,7 +82,11 @@
     "302": "Back.",
     "320": "Mark this one.",
     "900": "Turn the page.",
-    "901": "Back."
+    "901": "Back.",
+    "910": "Got it!",
+    "911": "DEBUG",
+    "912": "Done.",
+    "913": "Not this one."
   },
   "sheets": {
     "Above": {

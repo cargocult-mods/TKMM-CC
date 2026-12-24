@@ -132,7 +132,7 @@
                     <Run Text="TKMM-CC" />
                     <Run Text=" |" />
                     <Run Text="{Binding Source={x:Static desktop:App.Version}, StringFormat=' v{0}'}" />
-                    <Run Text=" + Pinwick v6" />
+                    <Run Text=" + Pinwick v7" />
                 </TextBlock>
             </Grid>
         </Grid>

@@ -1141,7 +1141,7 @@ public static partial class PinwickMergeProvider
             p["ASName"] = new ContainerItem { String = "" };
             p["ChangeMstxtForActor"] = new ContainerItem { Bool = false };
             // Runtime matrix: ChoiceCancelNo = 0 renders B on the final choice and routes physical B to it;
-            // -1 disables B-cancel (used on Next./DEBUG crumb choices so B doesn't enter DEBUG).
+            // -1 disables B-cancel when the final choice should not be triggered by B.
             p["ChoiceCancelNo"] = new ContainerItem { Int = choiceCancelNo };
             p["ChoiceDefaultNo"] = new ContainerItem { Int = 0 };
             p["ChoiceLabel1"] = new ContainerItem { Int = count >= 1 ? choiceLabels![0] : 0 };
@@ -1295,21 +1295,31 @@ public static partial class PinwickMergeProvider
             });
         }
 
-        // Vanilla Npc_Kakariko014 sequential pattern: fire non-blocking Challenge UI banner,
-        // then open dialogue immediately underneath with zero forced wait or empty dialog box.
-        public short MarkWithCrumb(string key, short nextIdx)
+        // Silently scrubs a marked lead from the Adventure Log and map pins with zero banner/toast.
+        public short SilentScrub(string key, short nextIdx)
         {
-            short talkIdx = Talk($"Crumb_{key}", nextIdx);
-            short progIdx = Progress(key, "Lead", talkIdx, showUi: true);
-            return SetBool(MarkedFlag(key), true, progIdx);
+            short rbIdx = RollbackToReady(key, nextIdx);
+            return SetBool(MarkedFlag(key), false, rbIdx);
         }
 
-        // Debug-enabled crumb choice point: default choice 0 = "Next." (pressing A advances cleanly),
-        // choice 1 = "DEBUG" (unrolls directly into this lead's flag picker, then resumes nextIdx).
-        public short MarkWithDebugCrumb(string key, short nextIdx, short debugEntryIdx)
+        // Vanilla Npc_Kakariko014 sequential pattern: fire non-blocking Challenge UI banner,
+        // then open Crumb_<key> immediately underneath with interactive choices:
+        //   0 (default, A): "Got it!" -> keeps lead in log and advances to nextIdx
+        //   1 (optional):   "DEBUG"   -> opens this lead's flag menu and returns to this clue's choices
+        //   last (B):       "Not this one." -> silently scrubs lead from log + unmarks, then advances to nextIdx
+        public short MarkWithCrumbChoices(string key, short nextIdx, Func<short, short>? buildDebugSubmenu = null)
         {
-            short askIdx = Ask($"Crumb_{key}", [910, 911], choiceCancelNo: -1);
-            Menu(askIdx, [nextIdx, debugEntryIdx]);
+            short scrubIdx = SilentScrub(key, nextIdx);
+            short askIdx;
+            if (buildDebugSubmenu is not null) {
+                askIdx = Ask($"Crumb_{key}", [910, 911, 913], choiceCancelNo: 0);
+                short dbgIdx = buildDebugSubmenu(askIdx);
+                Menu(askIdx, [nextIdx, dbgIdx, scrubIdx]);
+            }
+            else {
+                askIdx = Ask($"Crumb_{key}", [910, 913], choiceCancelNo: 0);
+                Menu(askIdx, [nextIdx, scrubIdx]);
+            }
             short progIdx = Progress(key, "Lead", askIdx, showUi: true);
             return SetBool(MarkedFlag(key), true, progIdx);
         }
@@ -1366,9 +1376,10 @@ public static partial class PinwickMergeProvider
             [320] = "Mark this one.",
             [900] = "Turn the page.",
             [901] = "Back.",
-            [910] = "Next.",
+            [910] = "Got it!",
             [911] = "DEBUG",
             [912] = "Done.",
+            [913] = "Not this one.",
         };
 
         if (dialogue is not null) {
@@ -1480,14 +1491,9 @@ public static partial class PinwickMergeProvider
 
         short AddIfOpen(CompiledLead lead, short nextIdx)
         {
-            short mark;
-            if (enableDebug && lead.DebugFlags.Count > 0) {
-                short inlineDebug = BuildLeadDebugSubmenu(lead, nextIdx, exitChoiceId: 912);
-                mark = ctx.MarkWithDebugCrumb(lead.Key, nextIdx, inlineDebug);
-            }
-            else {
-                mark = ctx.MarkWithCrumb(lead.Key, nextIdx);
-            }
+            short mark = enableDebug && lead.DebugFlags.Count > 0
+                ? ctx.MarkWithCrumbChoices(lead.Key, nextIdx, returnTarget => BuildLeadDebugSubmenu(lead, returnTarget, exitChoiceId: 912))
+                : ctx.MarkWithCrumbChoices(lead.Key, nextIdx);
 
             var checkMarked = ctx.QueryBool(MarkedFlag(lead.Key), nextIdx, mark);
             return lead.HasBoolExp
@@ -1516,7 +1522,9 @@ public static partial class PinwickMergeProvider
             bulkAll = AddIfOpen(allOrderedLeads[i], bulkAll);
         }
         short markEverythingBody = ctx.Talk("All", bulkAll);
-        short alreadyHaveAll = ctx.Talk("AllAlreadyHave", leave);
+        short alreadyHaveAll = hasAnyDebug
+            ? ctx.Ask("AllAlreadyHave", [911, 291], choiceCancelNo: 0)
+            : ctx.Talk("AllAlreadyHave", leave);
         short markEverything = BranchIfAnyOpen(allOrderedLeads, markEverythingBody, alreadyHaveAll);
 
         short rootAsk = singleSheet
@@ -1527,13 +1535,13 @@ public static partial class PinwickMergeProvider
             ? (short)-1
             : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 302]);
 
-        short BuildTopDebugMenu(short returnTarget)
+        short BuildDebugMenuForLeads(List<CompiledLead> subset, short returnTarget)
         {
-            if (debugLeads.Count == 1) {
-                return BuildLeadDebugSubmenu(debugLeads[0], returnTarget, exitChoiceId: 901);
+            if (subset.Count == 1) {
+                return BuildLeadDebugSubmenu(subset[0], returnTarget, exitChoiceId: 901);
             }
 
-            var pages = PaginateGeneric(debugLeads);
+            var pages = PaginateGeneric(subset);
             var pageAsks = new short[pages.Count];
             for (int pi = 0; pi < pages.Count; pi++) {
                 List<int> cids = [.. pages[pi].Select(l => 1000 + leadIndex[l.Key])];
@@ -1556,18 +1564,37 @@ public static partial class PinwickMergeProvider
         }
 
         List<short> deckEntries = [];
+        List<(short AskIdx, short ReturnTarget)> deferredTopDebugAsks = [];
         foreach (var sheet in sheets) {
             short deckAsk = singleSheet
                 ? ctx.Ask($"Deck_{sheet.Key}", hasAnyDebug ? [280, 301, 911, 291] : [280, 301, 291])
                 : ctx.Ask($"Deck_{sheet.Key}", [300, 301, 302]);
 
-            short bulk = ctx.Talk("AllDone", leave);
-            for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
-                bulk = AddIfOpen(sheet.Leads[i], bulk);
+            short markAll = -1;
+            if (!singleSheet) {
+                short bulk = ctx.Talk("AllDone", leave);
+                for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
+                    bulk = AddIfOpen(sheet.Leads[i], bulk);
+                }
+                short markAllBody = ctx.Talk("All", bulk);
+                var groupDebugLeads = enableDebug
+                    ? sheet.Leads.Where(static l => l.DebugFlags.Count > 0).ToList()
+                    : [];
+                short alreadyHaveGroup;
+                if (groupDebugLeads.Count > 0) {
+                    alreadyHaveGroup = ctx.Ask("GroupAlreadyHave", [911, 302], choiceCancelNo: 0);
+                    short groupDbg = BuildDebugMenuForLeads(groupDebugLeads, deckAsk);
+                    ctx.Menu(alreadyHaveGroup, [groupDbg, deckAsk]);
+                }
+                else if (hasAnyDebug) {
+                    alreadyHaveGroup = ctx.Ask("GroupAlreadyHave", [911, 302], choiceCancelNo: 0);
+                    deferredTopDebugAsks.Add((alreadyHaveGroup, deckAsk));
+                }
+                else {
+                    alreadyHaveGroup = ctx.Talk("GroupAlreadyHave", leave);
+                }
+                markAll = BranchIfAnyOpen(sheet.Leads, markAllBody, alreadyHaveGroup);
             }
-            short markAllBody = ctx.Talk("All", bulk);
-            short alreadyHaveGroup = ctx.Talk("GroupAlreadyHave", leave);
-            short markAll = BranchIfAnyOpen(sheet.Leads, markAllBody, alreadyHaveGroup);
 
             var pages = Paginate(sheet.Leads);
             var pageAsks = new short[pages.Count];
@@ -1594,10 +1621,29 @@ public static partial class PinwickMergeProvider
                         ctx.Menu(noteAsk, [markOne, pageAsks[pi]]);
                     }
 
-                    short alreadyMarked = ctx.Talk("AlreadyMarked", pageAsks[pi]);
+                    short scrubSingle = ctx.SilentScrub(lead.Key, pageAsks[pi]);
+                    short alreadyMarked;
+                    if (leadHasDebug) {
+                        alreadyMarked = ctx.Ask("AlreadyMarked", [910, 911, 913], choiceCancelNo: 0);
+                        short markedDbg = BuildLeadDebugSubmenu(lead, alreadyMarked, exitChoiceId: 901);
+                        ctx.Menu(alreadyMarked, [pageAsks[pi], markedDbg, scrubSingle]);
+                    }
+                    else {
+                        alreadyMarked = ctx.Ask("AlreadyMarked", [910, 913], choiceCancelNo: 0);
+                        ctx.Menu(alreadyMarked, [pageAsks[pi], scrubSingle]);
+                    }
+
                     short entry = ctx.QueryBool(MarkedFlag(lead.Key), alreadyMarked, noteAsk);
                     if (lead.HasBoolExp) {
-                        short alreadyBegun = ctx.Talk("AlreadyBegun", pageAsks[pi]);
+                        short alreadyBegun;
+                        if (leadHasDebug) {
+                            alreadyBegun = ctx.Ask("AlreadyBegun", [911, 901], choiceCancelNo: 0);
+                            short begunDbg = BuildLeadDebugSubmenu(lead, pageAsks[pi], exitChoiceId: 901);
+                            ctx.Menu(alreadyBegun, [begunDbg, pageAsks[pi]]);
+                        }
+                        else {
+                            alreadyBegun = ctx.Talk("AlreadyBegun", pageAsks[pi]);
+                        }
                         entry = ctx.QueryBoolExp(ExpName(lead.Key), alreadyBegun, entry);
                     }
                     targets.Add(entry);
@@ -1608,8 +1654,9 @@ public static partial class PinwickMergeProvider
             }
 
             if (singleSheet && hasAnyDebug) {
-                short topDebug = BuildTopDebugMenu(deckAsk);
+                short topDebug = BuildDebugMenuForLeads(debugLeads, deckAsk);
                 ctx.Menu(deckAsk, [markEverything, pageAsks[0], topDebug, leave]);
+                ctx.Menu(alreadyHaveAll, [topDebug, leave]);
             }
             else {
                 ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0], singleSheet ? leave : topAsk]);
@@ -1624,8 +1671,12 @@ public static partial class PinwickMergeProvider
         else {
             ctx.Menu(topAsk, [.. deckEntries, rootAsk]);
             if (hasAnyDebug) {
-                short topDebug = BuildTopDebugMenu(rootAsk);
+                short topDebug = BuildDebugMenuForLeads(debugLeads, rootAsk);
                 ctx.Menu(rootAsk, [markEverything, topAsk, topDebug, leave]);
+                ctx.Menu(alreadyHaveAll, [topDebug, leave]);
+                foreach (var (askIdx, returnTarget) in deferredTopDebugAsks) {
+                    ctx.Menu(askIdx, [BuildDebugMenuForLeads(debugLeads, returnTarget), returnTarget]);
+                }
             }
             else {
                 ctx.Menu(rootAsk, [markEverything, topAsk, leave]);

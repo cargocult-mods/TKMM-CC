@@ -1,4 +1,4 @@
-Editable Pinwick Folder (TKMM-CC + Auto-Pinwick v6)
+Editable Pinwick Folder (TKMM-CC + Auto-Pinwick v7)
 ===================================================
 
 You can edit Pinwick directly here with zero TKMM-CC rebuilds. Save any file and click Merge in TKMM-CC:

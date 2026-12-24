@@ -6,7 +6,7 @@ Version `@@version@@` - [TKMM-CC on GitHub](https://github.com/cargocult-mods/TK
 
 **Added in TKMM-CC**:
 
-- **Auto-Pinwick Merge Provider (Pinwick v6):** Automatically compiles Pinwick's Lookout Landing map-lead NPC for whichever mods are enabled in your active profile, with top-sorted Side Quest leads, compact side Updated-toast handoff + clean Active/Completed removal, already-have-all-leads dialogue branch, non-EventFlow flag/item auto-completion (`clear_item` / `clear_flag`), optional `Enable Pinwick Debug Tools` flag menus (`debug_flags`), and a live editable `pinwick/` folder beside `TKMM-CC.exe`.
+- **Auto-Pinwick Merge Provider (Pinwick v7):** Automatically compiles Pinwick's Lookout Landing map-lead NPC for whichever mods are enabled in your active profile, with top-sorted Side Quest leads, per-clue `Got it!` / `Not this one.` (silent scrub) choices, compact side Updated-toast handoff + clean Active/Completed removal, already-have-all-leads dialogue branch, non-EventFlow flag/item auto-completion (`clear_item` / `clear_flag`), optional `Enable Pinwick Debug Tools` flag menus (`debug_flags`, reachable on clues, top menu, and already-marked/all-marked states), and a live editable `pinwick/` folder beside `TKMM-CC.exe`.
 - **Resizable Layout & Saved Window Size:** Draggable splitter between the mod details pane and mod list, uncapped title width, and saved window width/height/maximized state.
 - **Mod Version Display:** Optional inline `[vX]` mod-list suffix toggle in Settings.
 - **Local Mod Update Scanner:** Remembers local mod source folders, checks for newer builds on startup or on demand, lets you click the amber update arrow directly to update a mod, or pick a batch cleanly.

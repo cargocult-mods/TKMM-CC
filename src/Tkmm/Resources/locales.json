@@ -1148,7 +1148,7 @@
       "ar_SA": "",
       "de_DE": "",
       "el_GR": "",
-      "en_US": "Inject DEBUG flag-toggle choices into Pinwick's lead crumbs (default Next.) and top menu for mods whose extras/pinwick.json declares debug_flags.",
+      "en_US": "Add DEBUG flag-toggle choices to Pinwick's quest clues, top menu, and already-marked prompts for mods whose extras/pinwick.json declares debug_flags.",
       "es_ES": "",
       "fr_FR": "",
       "he_IL": "",
