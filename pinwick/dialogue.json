@@ -60,7 +60,7 @@
       "bunch on your map."
     ],
     "AllDone": [
-      "{Normal:Ease_00}Those are all on your map now."
+      "{Normal:Ease_00}That's everything in my notes."
     ],
     "Marked": [
       "{Normal:Understand_00}Marked on your map."
@@ -71,6 +71,11 @@
     ],
     "AlreadyMarked": [
       "{Normal}That one's already on your map."
+    ],
+    "OlderLeadsBreak": [
+      "{Normal:Chat_00}Those are the latest reports. My scouts",
+      "haven't chased down the older ones.",
+      "Care to lend them a hand?"
     ]
   },
   "choices": {
@@ -86,7 +91,9 @@
     "910": "Got it!",
     "911": "DEBUG",
     "912": "Done.",
-    "913": "Not this one."
+    "913": "Not this one.",
+    "914": "Let's hear the old ones.",
+    "915": "That's enough for now."
   },
   "sheets": {
     "Above": {

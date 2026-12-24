@@ -134,6 +134,7 @@ public static partial class PinwickMergeProvider
         public bool ClearRequireAll { get; init; }
         public bool KeepOpen { get; init; }
         public List<DebugFlagSpec> DebugFlags { get; init; } = [];
+        public bool IsFresh { get; init; } = true;
         public bool HasBoolExp => !KeepOpen && (StepEnumHash.HasValue || ClearFlags.Count > 0);
         public bool UseForceProgress => !KeepOpen && ClearFlags.Count > 0;
         public List<TkChangelog> SourceChangelogs { get; init; } = [];
@@ -159,13 +160,14 @@ public static partial class PinwickMergeProvider
         ITkRom tkRom,
         string? sidecarFolderPath = null,
         string? pinwickRootDir = null,
-        bool enableDebug = false)
+        bool enableDebug = false,
+        Services.ModReviewStateStore? reviewState = null)
     {
         try {
             var enabledMods = profile.Mods
                 .Where(static pm => pm.IsEnabled)
-                .Select(pm => (ProfileMod: pm, Changelogs: GetActiveChangelogs(pm)))
-                .Where(static x => x.Changelogs.Count > 0)
+                .Select(pm => (ProfileMod: pm, ActiveEntries: GetActiveChangelogs(pm)))
+                .Where(static x => x.ActiveEntries.Count > 0)
                 .ToList();
 
             if (enabledMods.Count == 0) {
@@ -173,7 +175,8 @@ public static partial class PinwickMergeProvider
             }
 
             // Respect any manually enabled standalone Pinwick mod in the profile to avoid double placement
-            foreach (var (pm, changelogs) in enabledMods) {
+            foreach (var (pm, entries) in enabledMods) {
+                var changelogs = entries.Select(static e => e.Changelog).ToList();
                 if (IsManualPinwickMod(changelogs)) {
                     TkLog.Instance.LogInformation(
                         "[Pinwick] Skipping auto-Pinwick because manual Pinwick mod '{ModName}' is already enabled.",
@@ -194,14 +197,15 @@ public static partial class PinwickMergeProvider
                 }
             }
 
-            var leads = DiscoverLeads(enabledMods, targetLocales[0], sidecarDirs);
+            var leads = DiscoverLeads(enabledMods, targetLocales[0], sidecarDirs, reviewState);
             if (leads.Count == 0) {
                 return null;
             }
 
+            int freshCount = leads.Count(static l => l.IsFresh);
             TkLog.Instance.LogInformation(
-                "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s) (debug={Debug}): {Leads}",
-                leads.Count, enableDebug, string.Join(", ", leads.Select(static l => l.Key)));
+                "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s) ({Fresh} new, {Older} older, debug={Debug}): {Leads}",
+                leads.Count, freshCount, leads.Count - freshCount, enableDebug, string.Join(", ", leads.Select(static l => l.Key)));
 
             return BuildPinwickChangelog(leads, targetLocales, tkRom, pinwickRootDir, enableDebug);
         }
@@ -211,16 +215,16 @@ public static partial class PinwickMergeProvider
         }
     }
 
-    private static List<TkChangelog> GetActiveChangelogs(TkProfileMod profileMod)
+    private static List<(TkChangelog Changelog, TkModOption? Option)> GetActiveChangelogs(TkProfileMod profileMod)
     {
-        List<TkChangelog> list = [];
+        List<(TkChangelog Changelog, TkModOption? Option)> list = [];
         if (profileMod.Mod.Changelog is { Source: not null } rootCl) {
-            list.Add(rootCl);
+            list.Add((rootCl, null));
         }
         foreach (var group in profileMod.SelectedOptions.Values) {
             foreach (var opt in group.OrderByDescending(static o => o.Priority)) {
                 if (opt.Changelog is { Source: not null } optCl) {
-                    list.Add(optCl);
+                    list.Add((optCl, opt));
                 }
             }
         }
@@ -241,11 +245,12 @@ public static partial class PinwickMergeProvider
     }
 
     private static List<CompiledLead> DiscoverLeads(
-        List<(TkProfileMod ProfileMod, List<TkChangelog> Changelogs)> enabledMods,
+        List<(TkProfileMod ProfileMod, List<(TkChangelog Changelog, TkModOption? Option)> ActiveEntries)> enabledMods,
         string primaryLocale,
-        List<string> sidecarFolders)
+        List<string> sidecarFolders,
+        Services.ModReviewStateStore? reviewState)
     {
-        List<(ManifestEntry Entry, List<TkChangelog> Changelogs, string SourceLabel)> discovered = [];
+        List<(ManifestEntry Entry, List<TkChangelog> Changelogs, string SourceLabel, bool IsFresh)> discovered = [];
         HashSet<string> seenIds = new(StringComparer.Ordinal);
 
         // 1. Local editable sidecar overrides first (pinwick/sidecars/*.json and legacy pinwick-sidecars/*.json),
@@ -271,8 +276,14 @@ public static partial class PinwickMergeProvider
                             continue;
                         }
 
+                        var (pm, changelogs, matchedOpt) = matched.Value;
+                        bool isFresh = reviewState is null
+                            || (matchedOpt is not null
+                                ? !reviewState.IsOptionPlayed(pm.Mod, matchedOpt)
+                                : reviewState.IsModUnplayedForPinwick(pm));
+
                         seenIds.Add(entry.Id);
-                        discovered.Add((entry, matched.Value.Changelogs, matched.Value.ProfileMod.Mod.Name));
+                        discovered.Add((entry, changelogs, pm.Mod.Name, isFresh));
                     }
                 }
                 catch (Exception ex) {
@@ -282,8 +293,9 @@ public static partial class PinwickMergeProvider
         }
 
         // 2. Native embedded manifests: extras/pinwick.json preserved by TKMM on import (supports root & selected options)
-        foreach (var (pm, changelogs) in enabledMods) {
-            foreach (var cl in changelogs) {
+        foreach (var (pm, activeEntries) in enabledMods) {
+            var allModChangelogs = activeEntries.Select(static e => e.Changelog).ToList();
+            foreach (var (cl, opt) in activeEntries) {
                 var src = cl.Source;
                 if (src is null || !src.Exists("extras/pinwick.json")) {
                     continue;
@@ -293,9 +305,16 @@ public static partial class PinwickMergeProvider
                     using var stream = src.OpenRead("extras/pinwick.json");
                     using var reader = new StreamReader(stream, Encoding.UTF8);
                     var rawText = reader.ReadToEnd();
+                    bool isFresh = reviewState is null
+                        || (opt is not null
+                            ? !reviewState.IsOptionPlayed(pm.Mod, opt)
+                            : (Services.ModReviewStateStore.HasRootPayload(pm.Mod)
+                                ? !reviewState.IsModPlayed(pm.Mod)
+                                : reviewState.IsModUnplayedForPinwick(pm)));
+
                     foreach (var entry in ParseManifestPayload(rawText, $"{pm.Mod.Name}::extras/pinwick.json")) {
                         if (seenIds.Add(entry.Id)) {
-                            discovered.Add((entry, changelogs, pm.Mod.Name));
+                            discovered.Add((entry, allModChangelogs, pm.Mod.Name, isFresh));
                         }
                     }
                 }
@@ -306,7 +325,7 @@ public static partial class PinwickMergeProvider
         }
 
         List<CompiledLead> leads = [];
-        foreach (var (entry, changelogs, sourceLabel) in discovered) {
+        foreach (var (entry, changelogs, sourceLabel, isFresh) in discovered) {
             string? resolvedTitle = entry.Title;
             string? challengeLayerHint = null;
             uint? stepEnumHash = null;
@@ -389,6 +408,7 @@ public static partial class PinwickMergeProvider
                 ClearRequireAll = entry.ClearRequireAll,
                 KeepOpen = entry.KeepOpen,
                 DebugFlags = entry.DebugFlags,
+                IsFresh = isFresh,
                 SourceChangelogs = changelogs
             });
         }
@@ -396,16 +416,18 @@ public static partial class PinwickMergeProvider
         return leads;
     }
 
-    private static (TkProfileMod ProfileMod, List<TkChangelog> Changelogs)? MatchSidecarToEnabledMod(
+    private static (TkProfileMod ProfileMod, List<TkChangelog> Changelogs, TkModOption? MatchedOption)? MatchSidecarToEnabledMod(
         ManifestEntry entry,
-        List<(TkProfileMod ProfileMod, List<TkChangelog> Changelogs)> enabledMods)
+        List<(TkProfileMod ProfileMod, List<(TkChangelog Changelog, TkModOption? Option)> ActiveEntries)> enabledMods)
     {
-        // Primary match for quests: exact Challenge row inside the enabled mod's Challenge changelog
+        // Primary match for quests: exact Challenge row inside the enabled mod's (or specific option's) Challenge changelog
         if (!string.IsNullOrEmpty(entry.ChallengeId)) {
             var targetRowId = $"Work/Challenge/{entry.ChallengeId}.game__challenge__Challenge.gyml";
             foreach (var item in enabledMods) {
-                if (ChangelogsHaveChallengeRow(item.Changelogs, targetRowId)) {
-                    return item;
+                foreach (var (cl, opt) in item.ActiveEntries) {
+                    if (ChangelogsHaveChallengeRow([cl], targetRowId)) {
+                        return (item.ProfileMod, item.ActiveEntries.Select(static e => e.Changelog).ToList(), opt);
+                    }
                 }
             }
         }
@@ -418,7 +440,14 @@ public static partial class PinwickMergeProvider
         if (!string.IsNullOrWhiteSpace(needle)) {
             foreach (var item in enabledMods) {
                 if (item.ProfileMod.Mod.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)) {
-                    return item;
+                    return (item.ProfileMod, item.ActiveEntries.Select(static e => e.Changelog).ToList(), null);
+                }
+            }
+            foreach (var item in enabledMods) {
+                foreach (var (_, opt) in item.ActiveEntries) {
+                    if (opt is not null && opt.Name.Contains(needle, StringComparison.OrdinalIgnoreCase)) {
+                        return (item.ProfileMod, item.ActiveEntries.Select(static e => e.Changelog).ToList(), opt);
+                    }
                 }
             }
         }
@@ -1037,9 +1066,12 @@ public static partial class PinwickMergeProvider
             return (defLbl, defIntro);
         }
 
+        static List<CompiledLead> OrderFreshFirst(List<CompiledLead> list)
+            => [.. list.Where(static l => l.IsFresh), .. list.Where(static l => !l.IsFresh)];
+
         if (leads.Count <= AutoCollapseMax) {
             var (lbl, intro) = ResolveSheet("All");
-            return [new SheetGroup("All", lbl, intro, [.. leads])];
+            return [new SheetGroup("All", lbl, intro, OrderFreshFirst(leads))];
         }
 
         var buckets = new Dictionary<string, List<CompiledLead>>(StringComparer.Ordinal) {
@@ -1064,7 +1096,7 @@ public static partial class PinwickMergeProvider
         foreach (var key in new[] { "Above", "Below", "Benches" }) {
             if (buckets[key].Count > 0) {
                 var (lbl, intro) = ResolveSheet(key);
-                sheets.Add(new SheetGroup(key, lbl, intro, buckets[key]));
+                sheets.Add(new SheetGroup(key, lbl, intro, OrderFreshFirst(buckets[key])));
             }
         }
         return sheets;
@@ -1358,10 +1390,11 @@ public static partial class PinwickMergeProvider
             ["All"] = ["{Normal:Understand_00}I'll mark each one as we go."],
             ["AllAlreadyHave"] = ["{Normal:Ease_00}You already have all of my leads on", "your map. Nothing new to ink today."],
             ["GroupAlreadyHave"] = ["{Normal:Ease_00}You already have every lead in that", "bunch on your map."],
-            ["AllDone"] = ["{Normal:Ease_00}Those are all on your map now."],
+            ["AllDone"] = ["{Normal:Ease_00}That's everything in my notes."],
             ["Marked"] = ["{Normal:Understand_00}Marked on your map."],
             ["AlreadyBegun"] = ["{Normal:Notice}Looks like you're already onto that.", "No need for my ink there."],
             ["AlreadyMarked"] = ["{Normal}That one's already on your map."],
+            ["OlderLeadsBreak"] = ["{Normal:Chat_00}Those are the latest reports. My scouts", "haven't chased down the older ones.", "Care to lend them a hand?"],
             ["Debug_PickLead"] = ["{~Normal}[DEBUG] Pick a lead for flags."],
             ["Debug_PickFlag"] = ["{~Normal}[DEBUG] Toggle or set a flag."],
         };
@@ -1380,6 +1413,8 @@ public static partial class PinwickMergeProvider
             [911] = "DEBUG",
             [912] = "Done.",
             [913] = "Not this one.",
+            [914] = "Let's hear the old ones.",
+            [915] = "That's enough for now.",
         };
 
         if (dialogue is not null) {
@@ -1515,17 +1550,49 @@ public static partial class PinwickMergeProvider
             return cur;
         }
 
-        // Full data dump across all sheets ("Tell me everything.")
-        var allOrderedLeads = sheets.SelectMany(static s => s.Leads).ToList();
-        short bulkAll = ctx.Talk("AllDone", leave);
-        for (int i = allOrderedLeads.Count - 1; i >= 0; i--) {
-            bulkAll = AddIfOpen(allOrderedLeads[i], bulkAll);
+        short BuildBulkWithBreak(List<CompiledLead> subset, short alreadyHaveTarget)
+        {
+            var fresh = subset.Where(static l => l.IsFresh).ToList();
+            var older = subset.Where(static l => !l.IsFresh).ToList();
+
+            short allDone = ctx.Talk("AllDone", leave);
+            if (fresh.Count == 0 || older.Count == 0) {
+                short bulk = allDone;
+                for (int i = subset.Count - 1; i >= 0; i--) {
+                    bulk = AddIfOpen(subset[i], bulk);
+                }
+                short body = ctx.Talk("All", bulk);
+                return BranchIfAnyOpen(subset, body, alreadyHaveTarget);
+            }
+
+            short olderChain = allDone;
+            for (int i = older.Count - 1; i >= 0; i--) {
+                olderChain = AddIfOpen(older[i], olderChain);
+            }
+
+            short breakAsk = ctx.Ask("OlderLeadsBreak", [914, 915], choiceCancelNo: 0);
+            ctx.Menu(breakAsk, [olderChain, leave]);
+
+            short afterFresh = BranchIfAnyOpen(older, breakAsk, allDone);
+            short freshChain = afterFresh;
+            for (int i = fresh.Count - 1; i >= 0; i--) {
+                freshChain = AddIfOpen(fresh[i], freshChain);
+            }
+
+            short startFresh = ctx.Talk("All", freshChain);
+            short startOlderOnly = ctx.Talk("All", olderChain);
+            short entryBody = BranchIfAnyOpen(fresh, startFresh, startOlderOnly);
+            return BranchIfAnyOpen(subset, entryBody, alreadyHaveTarget);
         }
-        short markEverythingBody = ctx.Talk("All", bulkAll);
+
+        // Full data dump across all sheets ("Tell me everything."): fresh leads across all sheets first, then older.
+        var allOrderedLeads = sheets.SelectMany(static s => s.Leads)
+            .OrderByDescending(static l => l.IsFresh)
+            .ToList();
         short alreadyHaveAll = hasAnyDebug
             ? ctx.Ask("AllAlreadyHave", [911, 291], choiceCancelNo: 0)
             : ctx.Talk("AllAlreadyHave", leave);
-        short markEverything = BranchIfAnyOpen(allOrderedLeads, markEverythingBody, alreadyHaveAll);
+        short markEverything = BuildBulkWithBreak(allOrderedLeads, alreadyHaveAll);
 
         short rootAsk = singleSheet
             ? (short)-1
@@ -1572,11 +1639,6 @@ public static partial class PinwickMergeProvider
 
             short markAll = -1;
             if (!singleSheet) {
-                short bulk = ctx.Talk("AllDone", leave);
-                for (int i = sheet.Leads.Count - 1; i >= 0; i--) {
-                    bulk = AddIfOpen(sheet.Leads[i], bulk);
-                }
-                short markAllBody = ctx.Talk("All", bulk);
                 var groupDebugLeads = enableDebug
                     ? sheet.Leads.Where(static l => l.DebugFlags.Count > 0).ToList()
                     : [];
@@ -1593,7 +1655,7 @@ public static partial class PinwickMergeProvider
                 else {
                     alreadyHaveGroup = ctx.Talk("GroupAlreadyHave", leave);
                 }
-                markAll = BranchIfAnyOpen(sheet.Leads, markAllBody, alreadyHaveGroup);
+                markAll = BuildBulkWithBreak(sheet.Leads, alreadyHaveGroup);
             }
 
             var pages = Paginate(sheet.Leads);

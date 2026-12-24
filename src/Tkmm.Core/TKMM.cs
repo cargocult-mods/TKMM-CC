@@ -107,6 +107,7 @@ public static class TKMM
         }
 
         PendingMergeTracker.Shared.InvalidateAndRefresh(mod.Id, profile ?? ModManager.CurrentProfile);
+        ModReviewTracker.Shared.NotifyChanged();
 
 #if !SWITCH
         if (ModHasRomfsLiteExFlag(mod)) {
@@ -152,6 +153,7 @@ public static class TKMM
             MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
             if (IsActiveMergeOutput(mergeOutput)) {
                 PendingMergeTracker.Shared.Refresh(profile, mergeOutput, fromMergeSuccess: true);
+                ModReviewTracker.Shared.NotifyChanged();
             }
 
             var delta = Stopwatch.GetElapsedTime(startTime);
@@ -310,7 +312,8 @@ public static class TKMM
                 tkRom,
                 legacySidecarFolder,
                 pinwickRootDir,
-                enableDebug: Config.Shared.EnablePinwickDebug) is { } pinwickChangelog)
+                enableDebug: Config.Shared.EnablePinwickDebug,
+                reviewState: ModReviewStateStore.Shared) is { } pinwickChangelog)
             {
                 targets = targets.Append(pinwickChangelog);
             }

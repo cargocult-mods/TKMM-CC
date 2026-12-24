@@ -1,10 +1,10 @@
-Editable Pinwick Folder (TKMM-CC + Auto-Pinwick v7)
+Editable Pinwick Folder (TKMM-CC + Auto-Pinwick v8)
 ===================================================
 
 You can edit Pinwick directly here with zero TKMM-CC rebuilds. Save any file and click Merge in TKMM-CC:
 
 1. pinwick\dialogue.json
-   - Edit Pinwick's NPC name, Lookout Landing greeting lines, menu prompts, single-pick confirmation ("Marked"), choice buttons, and sheet intros in any text editor.
+   - Edit Pinwick's NPC name, Lookout Landing greeting lines, menu prompts, unplayed/older leads break (`OlderLeadsBreak` + choices `914`/`915`), single-pick confirmation ("Marked"), choice buttons, and sheet intros in any text editor.
    - Applied live on every Merge.
 
 2. pinwick\sidecars\*.json

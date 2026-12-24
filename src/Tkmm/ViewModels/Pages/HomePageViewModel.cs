@@ -1,4 +1,5 @@
 using System.Collections.Specialized;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -25,6 +26,8 @@ public partial class HomePageViewModel : ObservableObject
 
     public static PendingMergeTracker MergeTracker => PendingMergeTracker.Shared;
 
+    public static ModReviewTracker ReviewTracker => ModReviewTracker.Shared;
+
     private static bool _mergeTrackerWired;
     private static readonly HashSet<TkModOptionGroup> InitializedOptionGroups = new(ReferenceEqualityComparer.Instance);
     private static TkProfile? _observedProfile;
@@ -48,14 +51,21 @@ public partial class HomePageViewModel : ObservableObject
             PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.StackRecipeEdited += static () => App.DismissMergeSuccessToast();
             PendingMergeTracker.MergeOutputInvalidated += static () => App.DismissMergeSuccessToast();
-            TkProfile.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
+            TkProfile.StateChanged += static () => {
+                PendingMergeTracker.Shared.Refresh();
+                ModReviewTracker.Shared.NotifyChanged();
+            };
             TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
             ModManager.PropertyChanged += static (_, e) => {
                 if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
                     AttachProfileOptionExpansion(ModManager.CurrentProfile);
                     PendingMergeTracker.Shared.Refresh();
+                    ModReviewTracker.Shared.NotifyChanged();
                 }
             };
+            if (Application.Current is { } app) {
+                app.ActualThemeVariantChanged += static (_, _) => ModReviewTracker.Shared.NotifyChanged();
+            }
         }
 
         AttachProfileOptionExpansion(ModManager.CurrentProfile);
@@ -258,5 +268,158 @@ public partial class HomePageViewModel : ObservableObject
     private static Task Uninstall(TkProfileMod? target)
     {
         return ModActions.Instance.UninstallMod();
+    }
+
+    [RelayCommand]
+    private static async Task ClickModDot(TkProfileMod? target)
+    {
+        if (target is null) {
+            return;
+        }
+
+        var unplayedChecked = ModReviewStateStore.Shared.GetUnplayedCheckedOptions(target);
+        if (unplayedChecked.Count >= 2) {
+            var lines = unplayedChecked
+                .Take(8)
+                .Select(static o => $"• {ModReviewStateStore.CleanOptionDisplayName(o.Name)}")
+                .ToList();
+            if (unplayedChecked.Count > 8) {
+                lines.Add($"• +{unplayedChecked.Count - 8} more");
+            }
+
+            ContentDialog dialog = new() {
+                Title = target.Mod.Name,
+                Content = new TextBlock {
+                    Text = $"Mark {unplayedChecked.Count} unplayed options as seen?\n\n{string.Join("\n", lines)}",
+                    TextWrapping = TextWrapping.WrapWithOverflow,
+                    MaxWidth = 420
+                },
+                PrimaryButtonText = "Mark seen",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary
+            };
+
+            if (await dialog.ShowAsync() is not ContentDialogResult.Primary) {
+                return;
+            }
+        }
+
+        ReviewTracker.SetModAndCheckedOptionsPlayed(target, played: true);
+    }
+
+    [RelayCommand]
+    private static void ClickOptionDot(TkModOption? target)
+    {
+        if (target is null || ModManager.CurrentProfile?.Selected is not { } selected) {
+            return;
+        }
+
+        ReviewTracker.SetOptionPlayed(selected.Mod, target, played: true);
+    }
+
+    [RelayCommand]
+    private static async Task ClickModWarning(TkProfileMod? target)
+    {
+        if (target is null) {
+            return;
+        }
+
+        var status = ModWarningService.GetModWarning(target);
+        if (!status.HasWarning) {
+            return;
+        }
+
+        ContentDialog dialog = new() {
+            Title = status.DialogTitle,
+            Content = new TextBlock {
+                Text = status.DialogBodyText,
+                TextWrapping = TextWrapping.WrapWithOverflow,
+                MaxWidth = 420
+            },
+            PrimaryButtonText = "Proven working",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        if (await dialog.ShowAsync() is ContentDialogResult.Primary) {
+            ReviewTracker.SetModAndCheckedWarningsProven(target, proven: true);
+        }
+    }
+
+    [RelayCommand]
+    private static async Task ClickOptionWarning(TkModOption? target)
+    {
+        if (target is null || ModManager.CurrentProfile?.Selected is not { } selected) {
+            return;
+        }
+
+        var status = ModWarningService.GetOptionWarning(selected, target);
+        if (!status.ShowBadge) {
+            return;
+        }
+
+        ContentDialog dialog = new() {
+            Title = status.DialogTitle,
+            Content = new TextBlock {
+                Text = status.DialogBodyText,
+                TextWrapping = TextWrapping.WrapWithOverflow,
+                MaxWidth = 420
+            },
+            PrimaryButtonText = "Proven working",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        if (await dialog.ShowAsync() is ContentDialogResult.Primary) {
+            ReviewTracker.SetOptionWarningProven(selected.Mod, target, proven: true);
+        }
+    }
+
+    [RelayCommand]
+    private static void MarkModSeen(TkProfileMod? target)
+    {
+        if (target is not null) {
+            ReviewTracker.SetModAndCheckedOptionsPlayed(target, played: true);
+        }
+    }
+
+    [RelayCommand]
+    private static void MarkModNew(TkProfileMod? target)
+    {
+        if (target is not null) {
+            ReviewTracker.SetModAndCheckedOptionsPlayed(target, played: false);
+        }
+    }
+
+    [RelayCommand]
+    private static void RestoreModWarnings(TkProfileMod? target)
+    {
+        if (target is not null) {
+            ReviewTracker.SetModAndCheckedWarningsProven(target, proven: false);
+        }
+    }
+
+    [RelayCommand]
+    private static void MarkOptionSeen(TkModOption? target)
+    {
+        if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
+            ReviewTracker.SetOptionPlayed(selected.Mod, target, played: true);
+        }
+    }
+
+    [RelayCommand]
+    private static void MarkOptionNew(TkModOption? target)
+    {
+        if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
+            ReviewTracker.SetOptionPlayed(selected.Mod, target, played: false);
+        }
+    }
+
+    [RelayCommand]
+    private static void RestoreOptionWarning(TkModOption? target)
+    {
+        if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
+            ReviewTracker.SetOptionWarningProven(selected.Mod, target, proven: false);
+        }
     }
 }

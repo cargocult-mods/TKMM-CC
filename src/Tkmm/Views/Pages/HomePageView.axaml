@@ -46,6 +46,42 @@
             <Setter Property="BorderBrush" Value="#92400e" />
             <Setter Property="Foreground" Value="#d1d5db" />
         </Style>
+        <Style Selector="Button.sig-icon-btn">
+            <Setter Property="Width" Value="20" />
+            <Setter Property="Height" Value="20" />
+            <Setter Property="MinWidth" Value="20" />
+            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="HorizontalContentAlignment" Value="Center" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.sig-icon-btn /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="CornerRadius" Value="10" />
+        </Style>
+        <Style Selector="Button.sig-icon-btn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#24888888" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.sig-icon-btn:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#3c888888" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.sig-icon-btn.on-accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#33000000" />
+        </Style>
+        <Style Selector="Button.sig-icon-btn.on-accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="#4d000000" />
+        </Style>
     </UserControl.Styles>
     <Grid>
         <Viewbox Name="WelcomePage"
@@ -254,6 +290,52 @@
                                                                 Padding="1"
                                                                 CornerRadius="5"
                                                                 BorderThickness="1.5">
+                                                            <Border.ContextFlyout>
+                                                                <MenuFlyout>
+                                                                    <MenuItem Header="Mark as seen"
+                                                                              Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).MarkOptionSeenCommand}"
+                                                                              CommandParameter="{Binding}">
+                                                                        <MenuItem.IsVisible>
+                                                                            <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionCanMarkSeen}">
+                                                                                <Binding />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                            </MultiBinding>
+                                                                        </MenuItem.IsVisible>
+                                                                        <MenuItem.Icon>
+                                                                            <pi:Icon Value="fa-regular fa-circle-check" />
+                                                                        </MenuItem.Icon>
+                                                                    </MenuItem>
+                                                                    <MenuItem Header="Mark as new"
+                                                                              Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).MarkOptionNewCommand}"
+                                                                              CommandParameter="{Binding}">
+                                                                        <MenuItem.IsVisible>
+                                                                            <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionCanMarkNew}">
+                                                                                <Binding />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                            </MultiBinding>
+                                                                        </MenuItem.IsVisible>
+                                                                        <MenuItem.Icon>
+                                                                            <pi:Icon Value="fa-solid fa-circle" />
+                                                                        </MenuItem.Icon>
+                                                                    </MenuItem>
+                                                                    <MenuItem Header="Restore warning"
+                                                                              Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).RestoreOptionWarningCommand}"
+                                                                              CommandParameter="{Binding}">
+                                                                        <MenuItem.IsVisible>
+                                                                            <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionCanRestoreWarning}">
+                                                                                <Binding />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                            </MultiBinding>
+                                                                        </MenuItem.IsVisible>
+                                                                        <MenuItem.Icon>
+                                                                            <pi:Icon Value="fa-solid fa-triangle-exclamation" />
+                                                                        </MenuItem.Icon>
+                                                                    </MenuItem>
+                                                                </MenuFlyout>
+                                                            </Border.ContextFlyout>
                                                             <Border.BorderBrush>
                                                                 <MultiBinding Converter="{x:Static converters:DirtyFieldConverter.OptionRowBorderBrush}">
                                                                     <Binding Path="Id" />
@@ -266,6 +348,7 @@
                                                                     <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                                                 </MultiBinding>
                                                             </Border.Background>
+                                                        <Panel>
                                                         <ToggleButton Name="OptionToggle"
                                                                       IsChecked="{Binding IsEnabled}" Padding="3"
                                                                       Margin="0"
@@ -274,45 +357,17 @@
                                                                       HorizontalContentAlignment="Stretch"
                                                                       ToolTip.HorizontalOffset="8"
                                                                       ToolTip.Tip="{Binding Converter={x:Static converters:OptionGroupConverters.OptionRowTooltip}}">
-                                                            <Grid ColumnDefinitions="*,Auto,Auto,Auto">
+                                                            <Grid ColumnDefinitions="*,22,22,Auto">
                                                                 <TextBlock HorizontalAlignment="Stretch"
                                                                            VerticalAlignment="Center"
-                                                                           Margin="3,0,0,0"
+                                                                           Margin="3,0,2,0"
                                                                            Background="Transparent"
+                                                                           TextTrimming="CharacterEllipsis"
                                                                            Text="{Binding Name}" />
-                                                                <Border Grid.Column="1"
-                                                                        VerticalAlignment="Center"
-                                                                        Padding="2" Margin="4,0,0,0"
-                                                                        Background="Transparent">
-                                                                    <Border.IsVisible>
-                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionHasWarning}">
-                                                                            <Binding />
-                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                                                        </MultiBinding>
-                                                                    </Border.IsVisible>
-                                                                    <Border.Opacity>
-                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionOpacity}">
-                                                                            <Binding />
-                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                                                        </MultiBinding>
-                                                                    </Border.Opacity>
-                                                                    <ToolTip.Tip>
-                                                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionTooltip}">
-                                                                            <Binding />
-                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
-                                                                        </MultiBinding>
-                                                                    </ToolTip.Tip>
-                                                                    <pi:Icon FontSize="13" Foreground="#f85149" Value="fa-solid fa-triangle-exclamation" />
-                                                                </Border>
-                                                                <Border Grid.Column="2"
-                                                                        VerticalAlignment="Center"
-                                                                        Padding="2" Margin="4,0,0,0"
-                                                                        Background="Transparent"
-                                                                        IsVisible="{Binding Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.HasNotes}}"
-                                                                        ToolTip.Tip="{Binding Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.Tooltip}}">
-                                                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-info" />
-                                                                </Border>
+                                                                <Border Grid.Column="1" Width="22" />
+                                                                <Border Grid.Column="2" Width="22" />
                                                                 <Border Grid.Column="3"
+                                                                        Width="24"
                                                                         Margin="5,0,0,0"
                                                                         Padding="1"
                                                                         CornerRadius="4"
@@ -352,6 +407,122 @@
                                                                 </Border>
                                                             </Grid>
                                                         </ToggleButton>
+                                                        <Grid ColumnDefinitions="*,22,22,29" Margin="4,0">
+                                                            <Button Grid.Column="1"
+                                                                    Name="OptionDotButton"
+                                                                    Classes="sig-icon-btn"
+                                                                    Classes.on-accent="{Binding IsEnabled}"
+                                                                    HorizontalAlignment="Center"
+                                                                    VerticalAlignment="Center"
+                                                                    Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ClickOptionDotCommand}"
+                                                                    CommandParameter="{Binding}">
+                                                                <Button.IsVisible>
+                                                                    <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionHasDot}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </Button.IsVisible>
+                                                                <Button.Opacity>
+                                                                    <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionDotOpacity}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </Button.Opacity>
+                                                                <ToolTip.Tip>
+                                                                    <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionDotTooltip}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </ToolTip.Tip>
+                                                                <Ellipse Width="8" Height="8">
+                                                                    <Ellipse.Fill>
+                                                                        <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.OptionDotFill}">
+                                                                            <Binding />
+                                                                            <Binding Path="IsEnabled" />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                        </MultiBinding>
+                                                                    </Ellipse.Fill>
+                                                                </Ellipse>
+                                                            </Button>
+                                                            <Button Grid.Column="2"
+                                                                    Name="OptionWarningButton"
+                                                                    Classes="sig-icon-btn"
+                                                                    Classes.on-accent="{Binding IsEnabled}"
+                                                                    HorizontalAlignment="Center"
+                                                                    VerticalAlignment="Center"
+                                                                    Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ClickOptionWarningCommand}"
+                                                                    CommandParameter="{Binding}">
+                                                                <Button.IsVisible>
+                                                                    <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionHasWarning}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </Button.IsVisible>
+                                                                <Button.Opacity>
+                                                                    <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionOpacity}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </Button.Opacity>
+                                                                <ToolTip.Tip>
+                                                                    <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionTooltip}">
+                                                                        <Binding />
+                                                                        <Binding Path="IsEnabled" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                        <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                    </MultiBinding>
+                                                                </ToolTip.Tip>
+                                                                <Viewbox Width="13" Height="13">
+                                                                    <Canvas Width="16" Height="16">
+                                                                        <Path Data="M 8,1.8 L 1.4,13.8 L 14.6,13.8 Z"
+                                                                              Fill="#ff4d45"
+                                                                              StrokeThickness="1.2"
+                                                                              StrokeJoin="Round">
+                                                                            <Path.Stroke>
+                                                                                <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionTriangleStroke}">
+                                                                                    <Binding />
+                                                                                    <Binding Path="IsEnabled" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                                </MultiBinding>
+                                                                            </Path.Stroke>
+                                                                        </Path>
+                                                                        <Rectangle Canvas.Left="7.2" Canvas.Top="5.8" Width="1.6" Height="4.1">
+                                                                            <Rectangle.Fill>
+                                                                                <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionExclamationFill}">
+                                                                                    <Binding />
+                                                                                    <Binding Path="IsEnabled" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                                </MultiBinding>
+                                                                            </Rectangle.Fill>
+                                                                        </Rectangle>
+                                                                        <Rectangle Canvas.Left="7.2" Canvas.Top="11.0" Width="1.6" Height="1.5">
+                                                                            <Rectangle.Fill>
+                                                                                <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.OptionExclamationFill}">
+                                                                                    <Binding />
+                                                                                    <Binding Path="IsEnabled" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                                                </MultiBinding>
+                                                                            </Rectangle.Fill>
+                                                                        </Rectangle>
+                                                                    </Canvas>
+                                                                </Viewbox>
+                                                            </Button>
+                                                        </Grid>
+                                                        </Panel>
                                                         </Border>
                                                     </DataTemplate>
                                                 </ItemsControl.ItemTemplate>
@@ -406,7 +577,7 @@
                                         <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                     </MultiBinding>
                                 </ToolTip.Tip>
-                            <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                            <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,22,22,Auto,Auto">
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuItem Header="{ext:Locale Menu_ModCheckUpdate}"
@@ -424,6 +595,57 @@
                                             </MenuItem.Icon>
                                         </MenuItem>
                                         <Separator />
+                                        <MenuItem Header="Mark as seen"
+                                                  Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).MarkModSeenCommand}"
+                                                  CommandParameter="{Binding}">
+                                            <MenuItem.IsVisible>
+                                                <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModCanMarkSeen}">
+                                                    <Binding />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                </MultiBinding>
+                                            </MenuItem.IsVisible>
+                                            <MenuItem.Icon>
+                                                <pi:Icon Value="fa-regular fa-circle-check" />
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Mark as new"
+                                                  Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).MarkModNewCommand}"
+                                                  CommandParameter="{Binding}">
+                                            <MenuItem.IsVisible>
+                                                <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModCanMarkNew}">
+                                                    <Binding />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                </MultiBinding>
+                                            </MenuItem.IsVisible>
+                                            <MenuItem.Icon>
+                                                <pi:Icon Value="fa-solid fa-circle" />
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <MenuItem Header="Restore warning"
+                                                  Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).RestoreModWarningsCommand}"
+                                                  CommandParameter="{Binding}">
+                                            <MenuItem.IsVisible>
+                                                <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModCanRestoreWarning}">
+                                                    <Binding />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                </MultiBinding>
+                                            </MenuItem.IsVisible>
+                                            <MenuItem.Icon>
+                                                <pi:Icon Value="fa-solid fa-triangle-exclamation" />
+                                            </MenuItem.Icon>
+                                        </MenuItem>
+                                        <Separator>
+                                            <Separator.IsVisible>
+                                                <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModHasAnyReviewMenuItem}">
+                                                    <Binding />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                                    <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                                </MultiBinding>
+                                            </Separator.IsVisible>
+                                        </Separator>
                                         <MenuItem Header="{ext:Locale Menu_ModRemoveFromProfile}"
                                                   Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).RemoveCommand}"
                                                   CommandParameter="{Binding}">
@@ -452,7 +674,27 @@
                                            Opacity="0.7"
                                            IsVisible="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).Config.ShowModVersionInList}"
                                            Text="{Binding Mod.Version, Converter={x:Static converters:ModVersionFormatConverter.Suffix}}" />
-                                <Button Grid.Column="2"
+                                <Border Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding Mod.HasSLink}"
+                                        Padding="3" Margin="3,0,0,0"
+                                        Opacity="0.6" CornerRadius="5"
+                                        BorderThickness=".5"
+                                        Background="#fff028" BorderBrush="#292206">
+                                    <TextBlock FontSize="8" FontWeight="Bold"
+                                               Text="slnk" Foreground="#292206" />
+                                </Border>
+                                <Border Grid.Column="3"
+                                        VerticalAlignment="Center"
+                                        IsVisible="{Binding Mod.HasELink}"
+                                        Padding="3" Margin="3,0,0,0"
+                                        Opacity="0.6" CornerRadius="5"
+                                        BorderThickness=".5"
+                                        Background="#4386ff" BorderBrush="#000102">
+                                    <TextBlock FontSize="8" FontWeight="Bold"
+                                               Text="elnk" Foreground="#000102" />
+                                </Border>
+                                <Button Grid.Column="4"
                                         VerticalAlignment="Center"
                                         Padding="2" Margin="4,0,0,0"
                                         Background="Transparent"
@@ -474,58 +716,85 @@
                                     </ToolTip.Tip>
                                     <pi:Icon FontSize="13" Foreground="#f5a623" Value="fa-solid fa-circle-arrow-up" />
                                 </Button>
-                                <Border Grid.Column="3"
+                                <Button Grid.Column="5"
+                                        Name="ModDotButton"
+                                        Classes="sig-icon-btn"
+                                        HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
-                                        Padding="2" Margin="4,0,0,0"
-                                        Background="Transparent"
-                                        IsVisible="{Binding Mod.Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.HasNotes}}"
-                                        ToolTip.Tip="{Binding Mod.Description, Converter={x:Static converters:ModReleaseNotesBadgeConverter.Tooltip}}">
-                                    <pi:Icon FontSize="13" Foreground="#4cc2ff" Value="fa-solid fa-circle-info" />
-                                </Border>
-                                <Border Grid.Column="4"
-                                        VerticalAlignment="Center"
-                                        Padding="2" Margin="4,0,0,0"
-                                        Background="Transparent">
-                                    <Border.IsVisible>
-                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModHasWarning}">
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ClickModDotCommand}"
+                                        CommandParameter="{Binding}">
+                                    <Button.IsVisible>
+                                        <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModHasDot}">
                                             <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
-                                    </Border.IsVisible>
-                                    <Border.Opacity>
-                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModOpacity}">
+                                    </Button.IsVisible>
+                                    <Button.Opacity>
+                                        <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModDotOpacity}">
                                             <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
-                                    </Border.Opacity>
+                                    </Button.Opacity>
                                     <ToolTip.Tip>
-                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModTooltip}">
+                                        <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModDotTooltip}">
                                             <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
                                             <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                         </MultiBinding>
                                     </ToolTip.Tip>
-                                    <pi:Icon FontSize="13" Foreground="#f85149" Value="fa-solid fa-triangle-exclamation" />
-                                </Border>
-                                <Border Grid.Column="5"
+                                    <Ellipse Width="8" Height="8">
+                                        <Ellipse.Fill>
+                                            <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModDotFill}">
+                                                <Binding />
+                                                <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                            </MultiBinding>
+                                        </Ellipse.Fill>
+                                    </Ellipse>
+                                </Button>
+                                <Button Grid.Column="6"
+                                        Name="ModWarningButton"
+                                        Classes="sig-icon-btn"
+                                        HorizontalAlignment="Center"
                                         VerticalAlignment="Center"
-                                        IsVisible="{Binding Mod.HasSLink}"
-                                        Padding="3" Margin="3,0,0,0"
-                                        Opacity="0.6" CornerRadius="5"
-                                        BorderThickness=".5"
-                                        Background="#fff028" BorderBrush="#292206">
-                                    <TextBlock FontSize="8" FontWeight="Bold"
-                                               Text="slnk" Foreground="#292206" />
-                                </Border>
-                                <Border Grid.Column="6"
-                                        VerticalAlignment="Center"
-                                        IsVisible="{Binding Mod.HasELink}"
-                                        Padding="3" Margin="3,0,0,0"
-                                        Opacity="0.6" CornerRadius="5"
-                                        BorderThickness=".5"
-                                        Background="#4386ff" BorderBrush="#000102">
-                                    <TextBlock FontSize="8" FontWeight="Bold"
-                                               Text="elnk" Foreground="#000102" />
-                                </Border>
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ClickModWarningCommand}"
+                                        CommandParameter="{Binding}">
+                                    <Button.IsVisible>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModHasWarning}">
+                                            <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Button.IsVisible>
+                                    <Button.Opacity>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModOpacity}">
+                                            <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </Button.Opacity>
+                                    <ToolTip.Tip>
+                                        <MultiBinding Converter="{x:Static converters:ModWarningBadgeConverter.ModTooltip}">
+                                            <Binding />
+                                            <Binding Path="IsEnabled" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.ReviewTracker}" />
+                                            <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
+                                        </MultiBinding>
+                                    </ToolTip.Tip>
+                                    <Viewbox Width="12" Height="12">
+                                        <Canvas Width="16" Height="16">
+                                            <Path Data="M 8,1.8 L 1.4,13.8 L 14.6,13.8 Z" Fill="#ff4d45" />
+                                            <Rectangle Canvas.Left="7.2" Canvas.Top="5.8" Width="1.6" Height="4.1" Fill="#161616" />
+                                            <Rectangle Canvas.Left="7.2" Canvas.Top="11.0" Width="1.6" Height="1.5" Fill="#161616" />
+                                        </Canvas>
+                                    </Viewbox>
+                                </Button>
                                 <Border Grid.Column="7"
                                         Margin="5,0,0,0"
                                         Padding="1"

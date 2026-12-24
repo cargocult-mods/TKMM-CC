@@ -119,6 +119,7 @@ public sealed class MergedModSnapshot
 public sealed class MergedOptionSnapshot
 {
     public string Name { get; set; } = string.Empty;
+    public string ModVersion { get; set; } = string.Empty;
     public string ContentSignature { get; set; } = string.Empty;
 }
 
@@ -266,6 +267,78 @@ public sealed partial class MergeStateStore
         }
     }
 
+    /// <summary>
+    /// Returns true if this exact mod version has been included in a recorded merge at least once.
+    /// Used by the 3-state crash-warning triangle to tone down from bright red (never merged)
+    /// to softer red (merged, not yet marked proven working).
+    /// </summary>
+    public bool HasEverMergedModVersion(TkMod mod)
+    {
+        var modKey = mod.Id.ToString();
+        var curVer = ModReviewStateStore.GetModVersionKey(mod);
+        lock (SyncLock) {
+            if (_data.EverMergedMods.TryGetValue(modKey, out var everSnap)
+                && string.Equals(ModReviewStateStore.NormalizeVersionKey(everSnap.Version), curVer, StringComparison.OrdinalIgnoreCase)) {
+                return true;
+            }
+
+            foreach (var output in _data.Outputs.Values) {
+                if (output.MergedMods.TryGetValue(modKey, out var mergedSnap)
+                    && string.Equals(ModReviewStateStore.NormalizeVersionKey(mergedSnap.Version), curVer, StringComparison.OrdinalIgnoreCase)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Returns true if this exact option version has been included in a recorded merge at least once.
+    /// When the option carries its own version tag (e.g. "(v27)"), compares that tag; otherwise
+    /// checks that both the option was merged and the parent mod version matches.
+    /// </summary>
+    public bool HasEverMergedOptionVersion(TkMod mod, TkModOption option)
+    {
+        var optKey = option.Id.ToString();
+        var curTag = ModReviewStateStore.ExtractOptionVersionTag(option.Name);
+        var curVer = ModReviewStateStore.GetOptionVersionKey(mod, option);
+
+        lock (SyncLock) {
+            bool MatchesOptionSnapshot(MergedOptionSnapshot snap)
+            {
+                if (curTag is not null) {
+                    var snapTag = ModReviewStateStore.ExtractOptionVersionTag(snap.Name);
+                    return snapTag is not null
+                        && string.Equals(ModReviewStateStore.NormalizeVersionKey(snapTag), curVer, StringComparison.OrdinalIgnoreCase);
+                }
+
+                // Option has no independent version tag: prefer the parent mod version recorded on this option snapshot;
+                // fall back to EverMergedMods only for legacy pre-cc.18 snapshots that lacked ModVersion.
+                var modVer = ModReviewStateStore.GetModVersionKey(mod);
+                if (!string.IsNullOrWhiteSpace(snap.ModVersion)) {
+                    return string.Equals(ModReviewStateStore.NormalizeVersionKey(snap.ModVersion), modVer, StringComparison.OrdinalIgnoreCase);
+                }
+
+                var modKey = mod.Id.ToString();
+                return _data.EverMergedMods.TryGetValue(modKey, out var modSnap)
+                    && string.Equals(ModReviewStateStore.NormalizeVersionKey(modSnap.Version), modVer, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (_data.EverMergedOptions.TryGetValue(optKey, out var everOpt) && MatchesOptionSnapshot(everOpt)) {
+                return true;
+            }
+
+            foreach (var output in _data.Outputs.Values) {
+                if (output.MergedOptions.TryGetValue(optKey, out var mergedOpt) && MatchesOptionSnapshot(mergedOpt)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     public void RecordMerge(TkProfile profile, string? mergeOutputFolder = null, string? effectiveSettingsOverride = null)
     {
         var outputPath = mergeOutputFolder ?? TKMM.MergedOutputFolder;
@@ -296,7 +369,7 @@ public sealed partial class MergeStateStore
 
                 foreach (var (_, selectedSet) in profileMod.SelectedOptions) {
                     foreach (var opt in selectedSet) {
-                        var optSnap = BuildOptionSnapshotUnsafe(modId, opt);
+                        var optSnap = BuildOptionSnapshotUnsafe(profileMod.Mod, opt);
                         var optKey = opt.Id.ToString();
                         mergedOptions[optKey] = optSnap;
                         _data.EverMergedOptions[optKey] = optSnap;
@@ -450,7 +523,7 @@ public sealed partial class MergeStateStore
                             string? optRowTip = null;
 
                             if (!optToggleDirty && optChecked && wasOptMerged && mergedOpt is not null) {
-                                var curOpt = BuildOptionSnapshotUnsafe(mod.Id, opt);
+                                var curOpt = BuildOptionSnapshotUnsafe(mod, opt);
                                 if (!string.Equals(mergedOpt.ContentSignature, curOpt.ContentSignature, StringComparison.Ordinal)) {
                                     optContentDirty = true;
                                     anySelectedOptContentChanged = true;
@@ -762,7 +835,7 @@ public sealed partial class MergeStateStore
                     foreach (var opt in group.Options) {
                         bool optChecked = selectedSet is not null && selectedSet.Contains(opt);
                         var optKey = opt.Id.ToString();
-                        var curOpt = BuildOptionSnapshotUnsafe(mod.Id, opt);
+                        var curOpt = BuildOptionSnapshotUnsafe(mod, opt);
                         var curVer = ExtractOptionVersion(curOpt.Name);
 
                         if (optChecked) {
@@ -859,7 +932,7 @@ public sealed partial class MergeStateStore
                         continue;
                     }
 
-                    var optSnap = BuildOptionSnapshotUnsafe(modId, opt);
+                    var optSnap = BuildOptionSnapshotUnsafe(profileMod.Mod, opt);
                     var optKey = opt.Id.ToString();
                     if (profileMod.IsEnabled && selectedSet is not null && selectedSet.Contains(opt)) {
                         seededOptions[optKey] = optSnap;
@@ -938,7 +1011,7 @@ public sealed partial class MergeStateStore
                         continue;
                     }
 
-                    var optSnap = BuildOptionSnapshotUnsafe(modId, opt);
+                    var optSnap = BuildOptionSnapshotUnsafe(profileMod.Mod, opt);
                     if (modWasMerged && profileMod.IsEnabled && selectedSet is not null && selectedSet.Contains(opt)) {
                         outputSnapshot.MergedOptions.TryAdd(optKey, optSnap);
                     }
@@ -966,8 +1039,9 @@ public sealed partial class MergeStateStore
         };
     }
 
-    private MergedOptionSnapshot BuildOptionSnapshotUnsafe(Ulid modId, TkModOption opt)
+    private MergedOptionSnapshot BuildOptionSnapshotUnsafe(TkMod mod, TkModOption opt)
     {
+        var modId = mod.Id;
         var cacheKey = (modId, opt.Id);
         if (!_optionSignatureCache.TryGetValue(cacheKey, out var contentSig)) {
             contentSig = ComputeOptionContentSignature(modId, opt);
@@ -976,6 +1050,7 @@ public sealed partial class MergeStateStore
 
         return new MergedOptionSnapshot {
             Name = (opt.Name ?? string.Empty).Trim(),
+            ModVersion = (mod.Version ?? string.Empty).Trim(),
             ContentSignature = contentSig
         };
     }

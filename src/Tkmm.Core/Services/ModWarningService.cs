@@ -9,13 +9,23 @@ public sealed record OptionWarningStatus(
     bool HasWarning,
     bool IsChecked,
     IReadOnlyList<string> Warnings,
-    string TooltipText);
+    string TooltipText,
+    bool IsProven = false,
+    bool HasEverMerged = false,
+    string DialogTitle = "",
+    string DialogBodyText = "")
+{
+    public bool ShowBadge => HasWarning && !IsProven;
+}
 
 public sealed record ModWarningStatus(
     Ulid ModId,
     bool HasWarning,
     bool IsActive,
-    string TooltipText);
+    string TooltipText,
+    bool HasEverMerged = false,
+    string DialogTitle = "",
+    string DialogBodyText = "");
 
 /// <summary>
 /// Extracts author/builder warning notices from standard Markdown callouts or inline tags
@@ -149,7 +159,11 @@ public static partial class ModWarningService
         return string.IsNullOrEmpty(result) ? null : result;
     }
 
-    public static OptionWarningStatus GetOptionWarning(TkProfileMod? profileMod, TkModOption option)
+    public static OptionWarningStatus GetOptionWarning(
+        TkProfileMod? profileMod,
+        TkModOption option,
+        ModReviewStateStore? reviewState = null,
+        MergeStateStore? mergeState = null)
     {
         var warnings = ExtractWarnings(option.Description);
         bool isChecked = IsOptionSelected(profileMod, option);
@@ -158,36 +172,58 @@ public static partial class ModWarningService
             return new OptionWarningStatus(option.Id, HasWarning: false, IsChecked: isChecked, warnings, string.Empty);
         }
 
-        string tooltip;
-        if (warnings.Count == 1) {
-            tooltip = isChecked ? warnings[0] : $"{warnings[0]} (unchecked)";
-        }
-        else {
-            var sb = new StringBuilder();
-            for (int i = 0; i < warnings.Count; i++) {
-                if (i > 0) sb.Append('\n');
-                sb.Append("• ").Append(warnings[i]);
-            }
-            if (!isChecked) {
-                sb.Append(" (unchecked)");
-            }
-            tooltip = sb.ToString();
+        var review = reviewState ?? ModReviewStateStore.Shared;
+        var merge = mergeState ?? MergeStateStore.Shared;
+
+        bool isProven = profileMod is not null && review.IsOptionWarningProven(profileMod.Mod, option);
+        bool hasEverMerged = profileMod is not null && merge.HasEverMergedOptionVersion(profileMod.Mod, option);
+
+        string bodyText = warnings.Count == 1
+            ? warnings[0]
+            : string.Join("\n", warnings.Select(static w => $"• {w}"));
+
+        string stateTag = !isChecked
+            ? (hasEverMerged ? "merged, off" : "off")
+            : (hasEverMerged ? "merged" : "not merged yet");
+
+        string tooltip = $"Crash risk ({stateTag}):\n{bodyText}\nClick to mark proven working";
+        string dialogTitle = ModReviewStateStore.CleanOptionDisplayName(option.Name);
+        if (string.IsNullOrWhiteSpace(dialogTitle)) {
+            dialogTitle = option.Name;
         }
 
-        return new OptionWarningStatus(option.Id, HasWarning: true, IsChecked: isChecked, warnings, tooltip);
+        return new OptionWarningStatus(
+            option.Id,
+            HasWarning: true,
+            IsChecked: isChecked,
+            warnings,
+            tooltip,
+            IsProven: isProven,
+            HasEverMerged: hasEverMerged,
+            DialogTitle: dialogTitle,
+            DialogBodyText: bodyText);
     }
 
     /// <summary>
-    /// Computes mod-level warning status. Only mod-level warnings and warnings on CHECKED
-    /// submodules cascade up to the parent mod row (turning a risky submodule off clears
-    /// the parent's red badge).
+    /// Computes mod-level warning status. Only un-proven mod-level warnings and un-proven warnings
+    /// on CHECKED submodules cascade up to the parent mod row (turning a risky submodule off or
+    /// marking it proven working clears the parent's red triangle).
     /// </summary>
-    public static ModWarningStatus GetModWarning(TkProfileMod profileMod)
+    public static ModWarningStatus GetModWarning(
+        TkProfileMod profileMod,
+        ModReviewStateStore? reviewState = null,
+        MergeStateStore? mergeState = null)
     {
         var mod = profileMod.Mod;
-        var modWarnings = ExtractWarnings(mod.Description);
+        var review = reviewState ?? ModReviewStateStore.Shared;
+        var merge = mergeState ?? MergeStateStore.Shared;
 
-        List<(string OptionName, IReadOnlyList<string> Warnings)> activeOptWarnings = [];
+        var rawModWarnings = ExtractWarnings(mod.Description);
+        IReadOnlyList<string> modWarnings = rawModWarnings.Count > 0 && !review.IsModWarningProven(mod)
+            ? rawModWarnings
+            : [];
+
+        List<(TkModOption Option, IReadOnlyList<string> Warnings, bool Merged)> activeOptWarnings = [];
 
         foreach (var group in mod.OptionGroups) {
             foreach (var opt in group.Options) {
@@ -196,9 +232,12 @@ public static partial class ModWarningService
                 }
 
                 var optWarnings = ExtractWarnings(opt.Description);
-                if (optWarnings.Count > 0) {
-                    activeOptWarnings.Add((opt.Name, optWarnings));
+                if (optWarnings.Count == 0 || review.IsOptionWarningProven(mod, opt)) {
+                    continue;
                 }
+
+                bool optMerged = merge.HasEverMergedOptionVersion(mod, opt);
+                activeOptWarnings.Add((opt, optWarnings, optMerged));
             }
         }
 
@@ -207,24 +246,55 @@ public static partial class ModWarningService
         }
 
         bool isActive = profileMod.IsEnabled;
-        List<string> items = [];
+        bool modLevelMerged = modWarnings.Count == 0 || merge.HasEverMergedModVersion(mod);
+        bool allMerged = modLevelMerged && activeOptWarnings.All(static x => x.Merged);
+
+        List<string> tooltipItems = [];
+        List<string> dialogItems = [];
 
         foreach (var w in modWarnings) {
-            items.Add(w);
+            tooltipItems.Add(w);
+            dialogItems.Add(w);
         }
 
-        foreach (var (name, warns) in activeOptWarnings) {
-            var shortName = ShortenOptionName(name);
+        bool singleOptionDialog = modWarnings.Count == 0 && activeOptWarnings.Count == 1;
+        string dialogTitle = singleOptionDialog
+            ? ModReviewStateStore.CleanOptionDisplayName(activeOptWarnings[0].Option.Name)
+            : mod.Name;
+        if (string.IsNullOrWhiteSpace(dialogTitle)) {
+            dialogTitle = mod.Name;
+        }
+
+        foreach (var (opt, warns, _) in activeOptWarnings) {
+            var shortName = ShortenOptionName(opt.Name);
             foreach (var w in warns) {
-                items.Add(string.IsNullOrEmpty(shortName) ? w : $"{shortName}: {w}");
+                tooltipItems.Add(string.IsNullOrEmpty(shortName) ? w : $"{shortName}: {w}");
+                dialogItems.Add(singleOptionDialog || string.IsNullOrEmpty(shortName) ? w : $"{shortName}: {w}");
             }
         }
 
-        string tooltip = items.Count == 1
-            ? (isActive ? items[0] : $"{items[0]} (mod unchecked)")
-            : string.Join("\n", items.Select(static x => $"• {x}")) + (isActive ? string.Empty : "\n(mod unchecked)");
+        string tooltipBody = tooltipItems.Count == 1
+            ? tooltipItems[0]
+            : string.Join("\n", tooltipItems.Select(static x => $"• {x}"));
 
-        return new ModWarningStatus(mod.Id, HasWarning: true, IsActive: isActive, tooltip);
+        string dialogBody = dialogItems.Count == 1
+            ? dialogItems[0]
+            : string.Join("\n", dialogItems.Select(static x => $"• {x}"));
+
+        string stateTag = !isActive
+            ? (allMerged ? "merged, mod unchecked" : "mod unchecked")
+            : (allMerged ? "merged" : "not merged yet");
+
+        string tooltip = $"Crash risk ({stateTag}):\n{tooltipBody}\nClick to mark proven working";
+
+        return new ModWarningStatus(
+            mod.Id,
+            HasWarning: true,
+            IsActive: isActive,
+            tooltip,
+            HasEverMerged: allMerged,
+            DialogTitle: dialogTitle,
+            DialogBodyText: dialogBody);
     }
 
     private static string ShortenOptionName(string? name)
