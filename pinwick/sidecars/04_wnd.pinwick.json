@@ -15,19 +15,18 @@
       -2956.5
     ]
   ],
-  "lead_title": "Camp on the Wind Temple",
-  "label": "Balloon on the sky ship",
+  "lead_title": "Riggers on the Stormark",
+  "label": "Riggers in the sky",
   "note": [
-    "{Pleasure_Face:TalkPositive_01}Nella's Zonai Survey Team moored a",
-    "balloon on the Wind Temple's aft deck,",
-    "rigging ladders across the iced hull."
+    "{Pleasure_Face:TalkPositive_01}Surveyors moored a hot-air balloon",
+    "on the Stormark's aft deck above Hebra."
   ],
   "crumb": [
-    "{Pleasure_Face:TalkPositive_01}The Wind Temple high over Hebra.",
-    "Nella's crew landed a balloon on the",
-    "aft deck to rig ladders on the hull."
+    "{Pleasure_Face:TalkPositive_01}Word from Rito Village says Nella's",
+    "survey crew moored their balloon on",
+    "the Stormark's deck high over Hebra."
   ],
-  "journal": "Nella's Zonai Survey Team landed a hot-air\nballoon on the Wind Temple's aft deck above\nHebra, rigging routes across the iced hull.",
+  "journal": "A survey crew led by Nella has set camp on\nthe aft deck of the Wind Temple high above\nHebra, charting the old vessel's hull.",
   "challenge_id": "CC_TRW_WindExpedition",
   "match_mod": "TDOH Temple Researchers - Wind Temple"
 }

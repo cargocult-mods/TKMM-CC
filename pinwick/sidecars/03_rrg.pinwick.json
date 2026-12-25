@@ -4,37 +4,37 @@
   "kind": "quest",
   "tags": [
     "tdoh",
-    "eldin",
-    "shrine"
+    "hebra",
+    "forgotten-temple"
   ],
   "pins": [
     [
-      2960.0,
-      643.5,
-      -2758.1
+      -994.0,
+      27.28,
+      -2754.0
     ]
   ],
   "layer": "surface",
   "pin_anchors": [
     {
-      "kind": "vanilla_banc",
-      "banc": "Banc/MainField/H-2_Static.bcett.byml.zs",
-      "actor": "Dungeon089"
+      "kind": "mod_banc",
+      "banc": "Banc/MainField/D-2_Dynamic.bcett.byml.zs",
+      "actor": "CC_TDOHS1_RauruStop1"
     }
   ],
-  "lead_title": "High Chamber in Eldin",
-  "label": "Room above the dais",
+  "lead_title": "Pale Light by the Sundelions",
+  "label": "The sundelion light",
   "note": [
-    "{Normal:Notice}A scout's sketch of Momosik Shrine",
-    "in Eldin marks a hidden upper room",
-    "high above the blessing altar."
+    "{Normal:Notice}A pale light, deep in the Forgotten",
+    "Temple! It hangs beside an old stone",
+    "where three sundelions grow."
   ],
   "crumb": [
-    "{Normal:Notice}Momosik Shrine in Eldin. A scout",
-    "swears a second chamber sits",
-    "high above its blessing dais."
+    "{Normal:Notice}Been to the Forgotten Temple yet? If",
+    "it's only a lost lantern by those",
+    "sundelions, I still want to know."
   ],
-  "journal": "A scout's sketch marks Momosik Shrine in\nEldin, claiming a quiet blessing shrine\nhides a second chamber above its altar.",
-  "challenge_id": "CC_TDOHS1_RaurusRegent",
+  "journal": "Pinwick heard of a pale light in the\nForgotten Temple, beside an old stone\nwhere three sundelions grow.",
+  "challenge_id": "CC_TDOHS1_RaurusRegret",
   "match_mod": "TDOH Slice 1 - Rauru's Regret"
 }

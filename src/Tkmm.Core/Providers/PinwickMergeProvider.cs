@@ -208,8 +208,11 @@ public static partial class PinwickMergeProvider
             }
 
             var targetLocales = locales.Length > 0 ? locales : ["USen"];
+            List<string> overrideDirs = [];
             List<string> sidecarDirs = [];
             if (!string.IsNullOrWhiteSpace(pinwickRootDir)) {
+                var overridesDir = Path.Combine(pinwickRootDir, "overrides");
+                if (Directory.Exists(overridesDir)) overrideDirs.Add(overridesDir);
                 var primarySidecars = Path.Combine(pinwickRootDir, "sidecars");
                 if (Directory.Exists(primarySidecars)) sidecarDirs.Add(primarySidecars);
             }
@@ -219,7 +222,7 @@ public static partial class PinwickMergeProvider
                 }
             }
 
-            var leads = DiscoverLeads(enabledMods, targetLocales[0], sidecarDirs, reviewState);
+            var leads = DiscoverLeads(enabledMods, targetLocales[0], overrideDirs, sidecarDirs, reviewState);
             if (leads.Count == 0) {
                 return null;
             }
@@ -297,52 +300,64 @@ public static partial class PinwickMergeProvider
     private static List<CompiledLead> DiscoverLeads(
         List<(TkProfileMod ProfileMod, List<(TkChangelog Changelog, TkModOption? Option)> ActiveEntries)> enabledMods,
         string primaryLocale,
+        List<string> overrideFolders,
         List<string> sidecarFolders,
         Services.ModReviewStateStore? reviewState)
     {
         List<(ManifestEntry Entry, List<TkChangelog> Changelogs, string SourceLabel, bool IsFresh)> discovered = [];
         HashSet<string> seenIds = new(StringComparer.Ordinal);
+        HashSet<(Ulid ModId, Ulid? OptionId)> embeddedOwners = [];
 
-        // 1. Local editable sidecar overrides first (pinwick/sidecars/*.json and legacy pinwick-sidecars/*.json),
-        //    so user edits beside Tkmm.exe always take priority over older embedded manifests while still only
-        //    activating when the target mod is enabled in the active profile.
-        foreach (var sidecarFolderPath in sidecarFolders) {
-            if (string.IsNullOrWhiteSpace(sidecarFolderPath) || !Directory.Exists(sidecarFolderPath)) {
-                continue;
-            }
-            var sidecarFiles = Directory.EnumerateFiles(sidecarFolderPath, "*.json")
-                .OrderBy(static p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase);
-
-            foreach (var sf in sidecarFiles) {
-                try {
-                    var rawText = File.ReadAllText(sf, Encoding.UTF8);
-                    foreach (var entry in ParseManifestPayload(rawText, Path.GetFileName(sf))) {
-                        if (seenIds.Contains(entry.Id)) {
-                            continue;
-                        }
-
-                        var matched = MatchSidecarToEnabledMod(entry, enabledMods);
-                        if (matched is null) {
-                            continue;
-                        }
-
-                        var (pm, changelogs, matchedOpt) = matched.Value;
-                        bool isFresh = reviewState is null
-                            || (matchedOpt is not null
-                                ? !reviewState.IsOptionPlayed(pm.Mod, matchedOpt)
-                                : reviewState.IsModUnplayedForPinwick(pm));
-
-                        seenIds.Add(entry.Id);
-                        discovered.Add((entry, changelogs, pm.Mod.Name, isFresh));
-                    }
+        void CollectExternalManifests(List<string> folders, bool isFallbackSidecar)
+        {
+            foreach (var folderPath in folders) {
+                if (string.IsNullOrWhiteSpace(folderPath) || !Directory.Exists(folderPath)) {
+                    continue;
                 }
-                catch (Exception ex) {
-                    TkLog.Instance.LogWarning(ex, "[Pinwick] Invalid sidecar manifest '{File}'; skipping.", Path.GetFileName(sf));
+                var manifestFiles = Directory.EnumerateFiles(folderPath, "*.json")
+                    .OrderBy(static p => Path.GetFileName(p), StringComparer.OrdinalIgnoreCase);
+
+                foreach (var sf in manifestFiles) {
+                    try {
+                        var rawText = File.ReadAllText(sf, Encoding.UTF8);
+                        foreach (var entry in ParseManifestPayload(rawText, Path.GetFileName(sf))) {
+                            if (seenIds.Contains(entry.Id)) {
+                                continue;
+                            }
+
+                            var matched = MatchSidecarToEnabledMod(entry, enabledMods);
+                            if (matched is null) {
+                                continue;
+                            }
+
+                            var (pm, changelogs, matchedOpt) = matched.Value;
+                            if (isFallbackSidecar && (
+                                embeddedOwners.Contains((pm.Mod.Id, matchedOpt?.Id))
+                                || (matchedOpt is null && embeddedOwners.Contains((pm.Mod.Id, null))))) {
+                                continue;
+                            }
+
+                            bool isFresh = reviewState is null
+                                || (matchedOpt is not null
+                                    ? !reviewState.IsOptionPlayed(pm.Mod, matchedOpt)
+                                    : reviewState.IsModUnplayedForPinwick(pm));
+
+                            seenIds.Add(entry.Id);
+                            discovered.Add((entry, changelogs, pm.Mod.Name, isFresh));
+                        }
+                    }
+                    catch (Exception ex) {
+                        TkLog.Instance.LogWarning(ex, "[Pinwick] Invalid manifest '{File}'; skipping.", Path.GetFileName(sf));
+                    }
                 }
             }
         }
 
-        // 2. Native embedded manifests: extras/pinwick.json preserved by TKMM on import (supports root & selected options)
+        // 1. Explicit user overrides first (pinwick/overrides/*.json — empty by default, never shipped by releases).
+        CollectExternalManifests(overrideFolders, isFallbackSidecar: false);
+
+        // 2. Native embedded manifests next: extras/pinwick.json inside enabled mods and selected options.
+        //    These always match the exact installed mod version and take priority over bundled fallback sidecars.
         foreach (var (pm, activeEntries) in enabledMods) {
             var allModChangelogs = activeEntries.Select(static e => e.Changelog).ToList();
             foreach (var (cl, opt) in activeEntries) {
@@ -362,7 +377,11 @@ public static partial class PinwickMergeProvider
                                 ? !reviewState.IsModPlayed(pm.Mod)
                                 : reviewState.IsModUnplayedForPinwick(pm)));
 
-                    foreach (var entry in ParseManifestPayload(rawText, $"{pm.Mod.Name}::extras/pinwick.json")) {
+                    var parsed = ParseManifestPayload(rawText, $"{pm.Mod.Name}::extras/pinwick.json");
+                    if (parsed.Count > 0) {
+                        embeddedOwners.Add((pm.Mod.Id, opt?.Id));
+                    }
+                    foreach (var entry in parsed) {
                         if (seenIds.Add(entry.Id)) {
                             discovered.Add((entry, allModChangelogs, pm.Mod.Name, isFresh));
                         }
@@ -373,6 +392,10 @@ public static partial class PinwickMergeProvider
                 }
             }
         }
+
+        // 3. Fallback sidecars last (pinwick/sidecars/*.json and legacy pinwick-sidecars/*.json):
+        //    used only for older mods/options that do not embed their own extras/pinwick.json.
+        CollectExternalManifests(sidecarFolders, isFallbackSidecar: true);
 
         List<CompiledLead> leads = [];
         foreach (var (entry, changelogs, sourceLabel, isFresh) in discovered) {

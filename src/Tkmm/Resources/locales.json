@@ -1104,7 +1104,7 @@
       "ar_SA": "",
       "de_DE": "",
       "el_GR": "",
-      "en_US": "Automatically build Pinwick in Lookout Landing from enabled mods' extras/pinwick.json manifests (and optional pinwick-sidecars/) on Merge.",
+      "en_US": "Automatically build Pinwick in Lookout Landing from enabled mods' extras/pinwick.json manifests (with optional pinwick/overrides/ and legacy fallback sidecars) on Merge.",
       "es_ES": "",
       "fr_FR": "",
       "he_IL": "",
