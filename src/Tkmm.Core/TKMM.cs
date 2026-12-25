@@ -147,13 +147,30 @@ public static class TKMM
 
             var startTime = Stopwatch.GetTimestamp();
 
-            await merger.MergeAsync(GetMergeTargets(profile, tkRom, locales), ct).ConfigureAwait(false);
+            var targets = GetMergeTargets(profile, tkRom, locales, out var pinwickChangelog, out var pinwickGameDataNames)
+                .ToList();
+
+            await merger.MergeAsync(targets, ct).ConfigureAwait(false);
             await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
 
             MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
             if (IsActiveMergeOutput(mergeOutput)) {
                 PendingMergeTracker.Shared.Refresh(profile, mergeOutput, fromMergeSuccess: true);
                 ModReviewTracker.Shared.NotifyChanged();
+            }
+
+            try {
+                var exportRequest = SaveEditorGameDataExporter.Shared.CreateRequest(
+                    profile,
+                    mergeOutput,
+                    ModManager.ModsFolderPath,
+                    tkRom,
+                    pinwickChangelog,
+                    pinwickGameDataNames);
+                SaveEditorGameDataExporter.Shared.SchedulePostMergeExport(exportRequest);
+            }
+            catch (Exception ex) {
+                TkLog.Instance.LogWarning(ex, "[SaveEditorCsv] Could not schedule background save editor CSV export.");
             }
 
             var delta = Stopwatch.GetElapsedTime(startTime);
@@ -186,10 +203,14 @@ public static class TKMM
         TkLog.Instance.LogInformation("Elapsed time: {TotalMilliseconds}ms", delta.TotalMilliseconds);
     }
 
-    public static void EmptyMergeOutput(string outputPath)
+    public static void EmptyMergeOutput(string outputPath, bool removeSaveEditorCsv = false)
     {
+        SaveEditorGameDataExporter.Shared.CancelPending();
         MergeStateStore.Shared.InvalidateOutput(outputPath);
         DirectoryHelper.DeleteTargetsFromDirectory(outputPath, MergeOutputFolderTargets, recursive: true);
+        if (removeSaveEditorCsv) {
+            SaveEditorGameDataExporter.RemoveCsv(outputPath);
+        }
         PendingMergeTracker.Shared.NotifyOutputInvalidated(outputPath);
     }
 
@@ -288,7 +309,18 @@ public static class TKMM
     }
 
     private static IEnumerable<TkChangelog> GetMergeTargets(TkProfile? profile = null, ITkRom? tkRom = null, string[]? locales = null)
+        => GetMergeTargets(profile, tkRom, locales, out _, out _);
+
+    private static IEnumerable<TkChangelog> GetMergeTargets(
+        TkProfile? profile,
+        ITkRom? tkRom,
+        string[]? locales,
+        out TkChangelog? pinwickChangelog,
+        out IReadOnlyList<string> pinwickGameDataNames)
     {
+        pinwickChangelog = null;
+        pinwickGameDataNames = [];
+
         profile ??= ModManager.GetCurrentProfile();
         var optimizerId = TkOptimizerService.GetStaticId();
         
@@ -310,12 +342,15 @@ public static class TKMM
                 ModManager.ModsFolderPath,
                 targetLocales,
                 tkRom,
+                out var generatedNames,
                 legacySidecarFolder,
                 pinwickRootDir,
                 enableDebug: Config.Shared.EnablePinwickDebug,
-                reviewState: ModReviewStateStore.Shared) is { } pinwickChangelog)
+                reviewState: ModReviewStateStore.Shared) is { } compiledPinwick)
             {
-                targets = targets.Append(pinwickChangelog);
+                pinwickChangelog = compiledPinwick;
+                pinwickGameDataNames = generatedNames;
+                targets = targets.Append(compiledPinwick);
             }
         }
         

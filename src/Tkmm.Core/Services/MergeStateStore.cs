@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -111,9 +112,48 @@ public sealed record PendingMergeStatus(
 
 public sealed class MergedModSnapshot
 {
+    public string Name { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
     public string ContentSignature { get; set; } = string.Empty;
     public string OptionsSignature { get; set; } = string.Empty;
+}
+
+public sealed class MergeHistoryOptionEntry
+{
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class MergeHistoryModEntry
+{
+    public int Order { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public List<MergeHistoryOptionEntry> EnabledOptions { get; set; } = [];
+}
+
+public sealed class MergeHistoryDiff
+{
+    public DateTime? PreviousMergedAtUtc { get; set; }
+    public List<string> AddedMods { get; set; } = [];
+    public List<string> RemovedMods { get; set; } = [];
+    public List<string> VersionChangedMods { get; set; } = [];
+    public List<string> OptionChanges { get; set; } = [];
+    public bool OrderChanged { get; set; }
+    public bool SettingsChanged { get; set; }
+}
+
+public sealed class MergeHistoryEntry
+{
+    public DateTime MergedAtUtc { get; set; }
+    public string MergedAtLocal { get; set; } = string.Empty;
+    public string ProfileName { get; set; } = string.Empty;
+    public string OutputPath { get; set; } = string.Empty;
+    public string EffectiveSettings { get; set; } = string.Empty;
+    public int EnabledModCount { get; set; }
+    public List<MergeHistoryModEntry> Mods { get; set; } = [];
+    public MergeHistoryDiff? DiffFromPrevious { get; set; }
 }
 
 public sealed class MergedOptionSnapshot
@@ -190,6 +230,10 @@ public sealed class MergeStateData
 [JsonSourceGenerationOptions(WriteIndented = true)]
 internal partial class MergeStateJsonContext : JsonSerializerContext;
 
+[JsonSerializable(typeof(MergeHistoryEntry))]
+[JsonSourceGenerationOptions(WriteIndented = false, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+internal partial class MergeHistoryJsonContext : JsonSerializerContext;
+
 /// <summary>
 /// Persists the last merged mod and submodule (option) set per merge output folder — plus
 /// ever-merged history for unchecked "radar" mods and submodules — in .data2/merge-state.json
@@ -197,6 +241,9 @@ internal partial class MergeStateJsonContext : JsonSerializerContext;
 /// </summary>
 public sealed partial class MergeStateStore
 {
+    public const string HistoryFileName = "merge-history.jsonl";
+    private const int MaxHistoryEntries = 250;
+
     private static readonly Lock SyncLock = new();
     private static MergeStateStore? _shared;
 
@@ -212,6 +259,13 @@ public sealed partial class MergeStateStore
     public static MergeStateStore Shared => _shared ??= new MergeStateStore(
         Path.Combine(TKMM.BaseDirectory, ".data2", "merge-state.json"),
         TKMM.ModManager.ModsFolderPath);
+
+    public string DataHistoryFilePath => Path.Combine(
+        Path.GetDirectoryName(_filePath) ?? TKMM.BaseDirectory,
+        HistoryFileName);
+
+    public static string GetOutputHistoryPath(string? mergeOutputFolder = null)
+        => Path.Combine(mergeOutputFolder ?? TKMM.MergedOutputFolder, HistoryFileName);
 
     public MergeStateStore(string filePath, string modsFolderPath)
     {
@@ -346,15 +400,24 @@ public sealed partial class MergeStateStore
         var mergedMods = new Dictionary<string, MergedModSnapshot>(StringComparer.OrdinalIgnoreCase);
         var mergedOptions = new Dictionary<string, MergedOptionSnapshot>(StringComparer.OrdinalIgnoreCase);
         var mergedOrder = new List<string>();
+        var historyMods = new List<MergeHistoryModEntry>();
         var effectiveSettings = effectiveSettingsOverride ?? ComputeEffectiveSettingsSignature(profile);
         var outputFiles = CaptureMergedOutputFiles(outputPath);
+        var nowUtc = DateTime.UtcNow;
+        var nowLocal = DateTimeOffset.Now;
+
+        MergeHistoryEntry? historyEntry = null;
 
         lock (SyncLock) {
+            _data.Outputs.TryGetValue(outputKey, out var previousOutputSnapshot);
+
+            int order = 0;
             foreach (var profileMod in profile.Mods) {
                 if (!profileMod.IsEnabled) {
                     continue;
                 }
 
+                order++;
                 var modId = profileMod.Mod.Id;
                 _contentSignatureCache.Remove(modId);
                 foreach (var key in _optionSignatureCache.Keys.Where(k => k.ModId == modId).ToList()) {
@@ -367,20 +430,73 @@ public sealed partial class MergeStateStore
                 mergedMods[modKey] = snap;
                 _data.EverMergedMods[modKey] = snap;
 
-                foreach (var (_, selectedSet) in profileMod.SelectedOptions) {
-                    foreach (var opt in selectedSet) {
+                var enabledOpts = new List<MergeHistoryOptionEntry>();
+                foreach (var group in profileMod.Mod.OptionGroups) {
+                    if (!profileMod.SelectedOptions.TryGetValue(group, out var selectedSet)) {
+                        continue;
+                    }
+                    foreach (var opt in group.Options) {
+                        if (!selectedSet.Contains(opt)) {
+                            continue;
+                        }
                         var optSnap = BuildOptionSnapshotUnsafe(profileMod.Mod, opt);
                         var optKey = opt.Id.ToString();
                         mergedOptions[optKey] = optSnap;
                         _data.EverMergedOptions[optKey] = optSnap;
+                        enabledOpts.Add(new MergeHistoryOptionEntry {
+                            Id = optKey,
+                            Name = (opt.Name ?? string.Empty).Trim()
+                        });
                     }
                 }
+
+                // Include any selected options not found via OptionGroups iteration order
+                foreach (var (_, selectedSet) in profileMod.SelectedOptions) {
+                    foreach (var opt in selectedSet) {
+                        var optKey = opt.Id.ToString();
+                        if (mergedOptions.ContainsKey(optKey)) {
+                            continue;
+                        }
+                        var optSnap = BuildOptionSnapshotUnsafe(profileMod.Mod, opt);
+                        mergedOptions[optKey] = optSnap;
+                        _data.EverMergedOptions[optKey] = optSnap;
+                        enabledOpts.Add(new MergeHistoryOptionEntry {
+                            Id = optKey,
+                            Name = (opt.Name ?? string.Empty).Trim()
+                        });
+                    }
+                }
+
+                historyMods.Add(new MergeHistoryModEntry {
+                    Order = order,
+                    Id = modKey,
+                    Name = (profileMod.Mod.Name ?? string.Empty).Trim(),
+                    Version = snap.Version,
+                    EnabledOptions = enabledOpts
+                });
             }
+
+            var outputHistoryPath = GetOutputHistoryPath(outputPath);
+            var previousHistory = TryReadLastHistoryEntry(outputHistoryPath, outputKey)
+                ?? TryReadLastHistoryEntry(DataHistoryFilePath, outputKey);
+
+            var diff = BuildHistoryDiff(previousHistory, previousOutputSnapshot, historyMods, effectiveSettings);
+
+            historyEntry = new MergeHistoryEntry {
+                MergedAtUtc = nowUtc,
+                MergedAtLocal = nowLocal.ToString("O"),
+                ProfileName = (profile.Name ?? string.Empty).Trim(),
+                OutputPath = outputPath,
+                EffectiveSettings = effectiveSettings,
+                EnabledModCount = historyMods.Count,
+                Mods = historyMods,
+                DiffFromPrevious = diff
+            };
 
             _data.EverMergedInitialized = true;
             _data.EverMergedOptionsInitialized = true;
             _data.Outputs[outputKey] = new OutputMergeSnapshot {
-                MergedAtUtc = DateTime.UtcNow,
+                MergedAtUtc = nowUtc,
                 IsSeededBaseline = false,
                 IsVerified = true,
                 MergedModOrder = mergedOrder,
@@ -391,6 +507,24 @@ public sealed partial class MergeStateStore
             };
 
             SaveUnsafe();
+            AppendHistoryLineUnsafe(DataHistoryFilePath, historyEntry);
+            if (!string.Equals(NormalizeOutputKey(DataHistoryFilePath), NormalizeOutputKey(outputHistoryPath), StringComparison.OrdinalIgnoreCase)) {
+                AppendHistoryLineUnsafe(outputHistoryPath, historyEntry);
+            }
+        }
+
+        if (historyEntry is not null) {
+            var modListSummary = historyEntry.Mods.Count == 0
+                ? "(none)"
+                : string.Join(", ", historyEntry.Mods.Select(static m => {
+                    var label = FormatModLabel(m.Name, m.Version);
+                    return m.EnabledOptions.Count > 0
+                        ? $"{label} [{m.EnabledOptions.Count} opt: {string.Join("; ", m.EnabledOptions.Select(static o => o.Name))}]"
+                        : label;
+                }));
+            TkLog.Instance.LogInformation(
+                "[MergeHistory] Merged profile '{Profile}' ({Count} enabled mods) -> '{Output}': {Mods}",
+                historyEntry.ProfileName, historyEntry.EnabledModCount, outputPath, modListSummary);
         }
     }
 
@@ -1033,6 +1167,7 @@ public sealed partial class MergeStateStore
         }
 
         return new MergedModSnapshot {
+            Name = (mod.Name ?? string.Empty).Trim(),
             Version = (mod.Version ?? string.Empty).Trim(),
             ContentSignature = contentSig,
             OptionsSignature = ComputeOptionsSignature(profileMod)
@@ -1315,6 +1450,205 @@ public sealed partial class MergeStateStore
         catch (Exception ex) {
             TkLog.Instance.LogWarning(ex, "Could not load merge state from {Path}; starting fresh.", path);
             return new MergeStateData();
+        }
+    }
+
+    private static string FormatModLabel(string? name, string? version)
+    {
+        var safeName = string.IsNullOrWhiteSpace(name) ? "(unnamed)" : name.Trim();
+        var ver = NormalizeVersionShort(version);
+        return ver is not null && !safeName.Contains(ver, StringComparison.OrdinalIgnoreCase)
+            ? $"{safeName} [{ver}]"
+            : safeName;
+    }
+
+    private static readonly MergeHistoryJsonContext HistoryJsonContext = new(new JsonSerializerOptions {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    });
+
+    private static MergeHistoryEntry? TryReadLastHistoryEntry(string historyPath, string expectedOutputKey)
+    {
+        if (string.IsNullOrWhiteSpace(historyPath) || !File.Exists(historyPath)) {
+            return null;
+        }
+
+        try {
+            var lines = File.ReadAllLines(historyPath, Encoding.UTF8);
+            for (int i = lines.Length - 1; i >= 0; i--) {
+                var line = lines[i].Trim();
+                if (line.Length == 0) {
+                    continue;
+                }
+                var entry = JsonSerializer.Deserialize(line, HistoryJsonContext.MergeHistoryEntry);
+                if (entry is null) {
+                    continue;
+                }
+                if (string.Equals(NormalizeOutputKey(entry.OutputPath), expectedOutputKey, StringComparison.OrdinalIgnoreCase)) {
+                    return entry;
+                }
+            }
+        }
+        catch {
+            // Ignore malformed history lines
+        }
+
+        return null;
+    }
+
+    private static MergeHistoryDiff? BuildHistoryDiff(
+        MergeHistoryEntry? prevHistory,
+        OutputMergeSnapshot? prevSnapshot,
+        List<MergeHistoryModEntry> currentMods,
+        string currentSettings)
+    {
+        if (prevHistory is not null) {
+            var prevById = prevHistory.Mods.ToDictionary(static m => m.Id, StringComparer.OrdinalIgnoreCase);
+            var curById = currentMods.ToDictionary(static m => m.Id, StringComparer.OrdinalIgnoreCase);
+
+            List<string> added = [];
+            List<string> removed = [];
+            List<string> verChanged = [];
+            List<string> optChanges = [];
+
+            foreach (var cur in currentMods) {
+                if (!prevById.TryGetValue(cur.Id, out var prev)) {
+                    added.Add(FormatModLabel(cur.Name, cur.Version));
+                    continue;
+                }
+
+                if (!string.Equals(prev.Version, cur.Version, StringComparison.OrdinalIgnoreCase)) {
+                    verChanged.Add($"{cur.Name} ({prev.Version} -> {cur.Version})");
+                }
+
+                var prevOpts = prev.EnabledOptions.ToDictionary(static o => o.Id, StringComparer.OrdinalIgnoreCase);
+                var curOpts = cur.EnabledOptions.ToDictionary(static o => o.Id, StringComparer.OrdinalIgnoreCase);
+                List<string> changes = [];
+
+                foreach (var opt in cur.EnabledOptions) {
+                    if (!prevOpts.TryGetValue(opt.Id, out var prevOpt)) {
+                        changes.Add($"+{opt.Name}");
+                    }
+                    else if (!string.Equals(prevOpt.Name, opt.Name, StringComparison.Ordinal)) {
+                        changes.Add($"~{prevOpt.Name} -> {opt.Name}");
+                    }
+                }
+                foreach (var prevOpt in prev.EnabledOptions) {
+                    if (!curOpts.ContainsKey(prevOpt.Id)) {
+                        changes.Add($"-{prevOpt.Name}");
+                    }
+                }
+                if (changes.Count > 0) {
+                    optChanges.Add($"{cur.Name}: {string.Join(", ", changes)}");
+                }
+            }
+
+            foreach (var prev in prevHistory.Mods) {
+                if (!curById.ContainsKey(prev.Id)) {
+                    removed.Add(FormatModLabel(prev.Name, prev.Version));
+                }
+            }
+
+            bool orderChanged = FindMovedIds(
+                prevHistory.Mods.Select(static m => m.Id).ToList(),
+                currentMods.Select(static m => m.Id).ToList()).Count > 0;
+            bool settingsChanged = !string.Equals(prevHistory.EffectiveSettings, currentSettings, StringComparison.Ordinal);
+
+            return new MergeHistoryDiff {
+                PreviousMergedAtUtc = prevHistory.MergedAtUtc,
+                AddedMods = added,
+                RemovedMods = removed,
+                VersionChangedMods = verChanged,
+                OptionChanges = optChanges,
+                OrderChanged = orderChanged,
+                SettingsChanged = settingsChanged
+            };
+        }
+
+        if (prevSnapshot is not null && !prevSnapshot.IsSeededBaseline) {
+            var curById = currentMods.ToDictionary(static m => m.Id, StringComparer.OrdinalIgnoreCase);
+            List<string> added = [];
+            List<string> removed = [];
+            List<string> verChanged = [];
+
+            foreach (var cur in currentMods) {
+                if (!prevSnapshot.MergedMods.TryGetValue(cur.Id, out var prevMod)) {
+                    added.Add(FormatModLabel(cur.Name, cur.Version));
+                }
+                else if (!string.Equals(prevMod.Version, cur.Version, StringComparison.OrdinalIgnoreCase)) {
+                    verChanged.Add($"{cur.Name} ({prevMod.Version} -> {cur.Version})");
+                }
+            }
+
+            foreach (var (prevId, prevMod) in prevSnapshot.MergedMods) {
+                if (!curById.ContainsKey(prevId)) {
+                    var label = !string.IsNullOrWhiteSpace(prevMod.Name)
+                        ? FormatModLabel(prevMod.Name, prevMod.Version)
+                        : FormatModLabel(prevId, prevMod.Version);
+                    removed.Add(label);
+                }
+            }
+
+            bool orderChanged = FindMovedIds(
+                prevSnapshot.MergedModOrder,
+                currentMods.Select(static m => m.Id).ToList()).Count > 0;
+            bool settingsChanged = !string.Equals(prevSnapshot.EffectiveSettingsSignature ?? string.Empty, currentSettings, StringComparison.Ordinal);
+
+            return new MergeHistoryDiff {
+                PreviousMergedAtUtc = prevSnapshot.MergedAtUtc,
+                AddedMods = added,
+                RemovedMods = removed,
+                VersionChangedMods = verChanged,
+                OptionChanges = [],
+                OrderChanged = orderChanged,
+                SettingsChanged = settingsChanged
+            };
+        }
+
+        return null;
+    }
+
+    private static void AppendHistoryLineUnsafe(string historyPath, MergeHistoryEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(historyPath)) {
+            return;
+        }
+
+        try {
+            var dir = Path.GetDirectoryName(historyPath);
+            if (!string.IsNullOrEmpty(dir)) {
+                Directory.CreateDirectory(dir);
+            }
+
+            var jsonLine = JsonSerializer.Serialize(entry, HistoryJsonContext.MergeHistoryEntry);
+            var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+            List<string> lines = [];
+            if (File.Exists(historyPath)) {
+                foreach (var existing in File.ReadLines(historyPath, utf8NoBom)) {
+                    if (!string.IsNullOrWhiteSpace(existing)) {
+                        lines.Add(existing);
+                    }
+                }
+            }
+
+            lines.Add(jsonLine);
+            if (lines.Count > MaxHistoryEntries) {
+                lines.RemoveRange(0, lines.Count - MaxHistoryEntries);
+            }
+
+            var tmp = historyPath + ".tmp";
+            using (var sw = new StreamWriter(tmp, append: false, utf8NoBom) { NewLine = "\n" }) {
+                foreach (var line in lines) {
+                    sw.WriteLine(line);
+                }
+            }
+
+            File.Move(tmp, historyPath, overwrite: true);
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogWarning(ex, "Could not append merge history to {Path}.", historyPath);
         }
     }
 

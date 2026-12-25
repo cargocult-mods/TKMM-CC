@@ -1,0 +1,818 @@
+# Vanilla TOTK GameData naming templates for save-editor variable name recovery
+# Format: <tier>\t<prefix>\t<suffix>  (T=top+full, F=full only)
+T	ActionGuide_IsEnd.	
+F	ActionGuide_IsNew.	
+F	AmiiboActionGuide.	
+T	ArrivalPointState.	
+F	AutoBuilder.Draft.Content.	
+T	BokoblinBasketItemNum.	
+T	ChallengeLogState_Challenge.	
+T	CharaDirectory_IsInstantTipsDisplayed.	
+T	CharaDirectory_IsNew.	
+T	CheckPoint_IsDisplayFoliage.	
+F	CustomHouse.	
+F	CustomHouseTakeOutNum.	
+F	DeadHorseList.	
+F	DeadHorseList.Body.NoseColor.	
+F	DeadHorseList.Body.PrimaryColor.	
+F	DeadHorseList.Body.SecondaryColor.	
+F	DeadHorseList.Hair.PrimaryColor.	
+F	DeadHorseList.Hair.SecondaryColor.	
+T	DefeatedEnemyNum.	
+F	DongoList.	
+F	DongoLocatorList.	
+T	DungeonState.	
+T	EnemyGiantWeaponDrop.	
+T	EnemyGolemOreDrop.	
+T	EnemyHaveKeyCrystalCancelAttachment.	
+T	EnemyMogurudoOreDrop.	
+F	Enemy_Dragon_Electirc_Item_Respawn.	
+F	Enemy_Dragon_Fire_Item_Respawn.	
+F	Enemy_Dragon_Ice_Item_Respawn.	
+F	Enemy_Dragon_Light_Item_Respawn.	
+T	EquipTime.	
+T	EquipmentDeathCount.	
+T	EquipmentPouchTime.	
+T	HavePlayedEvent.	
+T	HaveTalked.	
+T	InstantTips_IsEnd.	
+F	IsActivateCannon.	
+T	IsAppearKorok.	
+T	IsDefeatBossEnemy.	
+T	IsFindTreasureMap.	
+T	IsGet.	
+T	IsGetAdventureMemory.	
+T	IsGetAnyway.	
+T	IsGetCaveMasterMedal.	
+F	IsGetOneTimeDrop.	
+T	IsGetSkyObjZonauRobotBackground.	
+F	IsOpenCannon.	
+T	IsPickupZombieStickWeapon.	
+F	IsShowSheikahCameraTarget.EightHeroStatues.Step1.	
+F	IsShowSheikahCameraTarget.MonsterFigures01.Photo.	
+F	IsShowSheikahCameraTarget.MonsterFigures02.Photo.	
+F	IsShowSheikahCameraTarget.MonsterFigures04.Photo.	
+F	IsShowSheikahCameraTarget.PhotoSpot_Challenge_01.Step01.	
+F	IsShowSheikahCameraTarget.PhotoSpot_Challenge_02.Step01.	
+F	IsShowSheikahCameraTarget.PhotoSpot_Challenge_05.Step01.	
+F	IsShowSheikahCameraTarget.ZonauReliefSearch.Step1.	
+T	IsTreasureBoxOpen.	
+T	IsTreasureBoxUnlock.	
+T	IsVisitLocation.	
+T	IsVisitLocationArea_CaveEntrance.	
+T	KeyCrystalDungeonState.	
+T	KeyCrystalDungeonUnlocked.	
+T	KorokCarryProgress.	
+F	LastWildHorse.	
+F	LastWildHorse.Body.NoseColor.	
+F	LastWildHorse.Body.PrimaryColor.	
+F	LastWildHorse.Body.SecondaryColor.	
+F	LastWildHorse.Hair.PrimaryColor.	
+F	LastWildHorse.Hair.SecondaryColor.	
+F	LightBallBud.	
+F	MapData.	
+F	MapData.IconData.MapPinData.	
+F	MapData.IconData.StampData.	
+F	MapData.IconData.WarpMarkerData.	
+T	MaterialShortCutCounter.	
+T	MinusFieldGhostRandomSeed.	
+F	NpcGardenInfo.	
+F	NpcGardenInfo_HatenoVillage023.	
+F	NpcServeFood.	
+F	OwnedCustomizableHorseTack_Reins.	
+F	OwnedCustomizableHorseTack_Saddle.	
+F	OwnedHorseList.	
+F	OwnedHorseList.Body.NoseColor.	
+F	OwnedHorseList.Body.PrimaryColor.	
+F	OwnedHorseList.Body.SecondaryColor.	
+F	OwnedHorseList.Hair.PrimaryColor.	
+F	OwnedHorseList.Hair.SecondaryColor.	
+T	OwnedParasailPattern.	
+T	PlayerStatus.	
+F	PlayerStatus.Companion.Electric.	
+F	PlayerStatus.Companion.Fire.	
+F	PlayerStatus.Companion.Soul.	
+F	PlayerStatus.Companion.Water.	
+F	PlayerStatus.Companion.Wind.	
+F	Pouch.Armor.EquipIndexes.	
+F	Pouch.Food.Content.	
+F	Pouch.Material.Content.	
+F	Pouch.Shield.Content.	
+F	Pouch.SpecialParts.Content.	
+F	Pouch.Weapon.Content.	
+F	RandomPlacedItemCreateActor.	
+F	RandomPlacedItemCreateActor_SouthernVillage004Shop.	
+F	RandomPlacedItemCreateActor_SouthernVillageGamblerShopGift.	
+F	RandomPlacedItemCreateActor_SouthernVillageGamblerShopTBox.	
+T	RealEnemyTreantAppleCount.	
+F	RecipeCard.	
+F	RecipeCard.Content.Item_Boiled_01.	
+F	RecipeCard.Content.Item_ChilledFish_01.	
+F	RecipeCard.Content.Item_ChilledFish_01_L.	
+F	RecipeCard.Content.Item_ChilledFish_02.	
+F	RecipeCard.Content.Item_ChilledFish_03.	
+F	RecipeCard.Content.Item_ChilledFish_03_C.	
+F	RecipeCard.Content.Item_ChilledFish_03_D.	
+F	RecipeCard.Content.Item_ChilledFish_03_J.	
+F	RecipeCard.Content.Item_ChilledFish_04.	
+F	RecipeCard.Content.Item_ChilledFish_04_E.	
+F	RecipeCard.Content.Item_ChilledFish_04_Z.	
+F	RecipeCard.Content.Item_ChilledFish_05.	
+F	RecipeCard.Content.Item_ChilledFish_05_F.	
+F	RecipeCard.Content.Item_ChilledFish_06.	
+F	RecipeCard.Content.Item_ChilledFish_07.	
+F	RecipeCard.Content.Item_ChilledFish_07_K.	
+F	RecipeCard.Content.Item_ChilledFish_07_O.	
+F	RecipeCard.Content.Item_ChilledFish_08.	
+F	RecipeCard.Content.Item_ChilledFish_16.	
+F	RecipeCard.Content.Item_ChilledFish_18.	
+F	RecipeCard.Content.Item_Chilled_01.	
+F	RecipeCard.Content.Item_Chilled_02.	
+F	RecipeCard.Content.Item_Chilled_03.	
+F	RecipeCard.Content.Item_Chilled_04.	
+F	RecipeCard.Content.Item_Chilled_05.	
+F	RecipeCard.Content.Item_Chilled_06.	
+F	RecipeCard.Content.Item_Cook_A_01.	
+F	RecipeCard.Content.Item_Cook_A_02.	
+F	RecipeCard.Content.Item_Cook_A_03.	
+F	RecipeCard.Content.Item_Cook_A_04.	
+F	RecipeCard.Content.Item_Cook_A_05.	
+F	RecipeCard.Content.Item_Cook_A_07.	
+F	RecipeCard.Content.Item_Cook_A_08.	
+F	RecipeCard.Content.Item_Cook_A_09.	
+F	RecipeCard.Content.Item_Cook_A_10.	
+F	RecipeCard.Content.Item_Cook_A_11.	
+F	RecipeCard.Content.Item_Cook_A_12.	
+F	RecipeCard.Content.Item_Cook_A_13.	
+F	RecipeCard.Content.Item_Cook_A_14.	
+F	RecipeCard.Content.Item_Cook_B_01.	
+F	RecipeCard.Content.Item_Cook_B_02.	
+F	RecipeCard.Content.Item_Cook_B_05.	
+F	RecipeCard.Content.Item_Cook_B_06.	
+F	RecipeCard.Content.Item_Cook_B_11.	
+F	RecipeCard.Content.Item_Cook_B_12.	
+F	RecipeCard.Content.Item_Cook_B_13.	
+F	RecipeCard.Content.Item_Cook_B_15.	
+F	RecipeCard.Content.Item_Cook_B_16.	
+F	RecipeCard.Content.Item_Cook_B_17.	
+F	RecipeCard.Content.Item_Cook_B_18.	
+F	RecipeCard.Content.Item_Cook_B_19.	
+F	RecipeCard.Content.Item_Cook_B_20.	
+F	RecipeCard.Content.Item_Cook_B_21.	
+F	RecipeCard.Content.Item_Cook_B_22.	
+F	RecipeCard.Content.Item_Cook_B_23.	
+F	RecipeCard.Content.Item_Cook_C_16.	
+F	RecipeCard.Content.Item_Cook_C_17_AllSpeed.	
+F	RecipeCard.Content.Item_Cook_C_17_AttackUp.	
+F	RecipeCard.Content.Item_Cook_C_17_DefenseUp.	
+F	RecipeCard.Content.Item_Cook_C_17_ExStaminaMaxUp.	
+F	RecipeCard.Content.Item_Cook_C_17_LifeMaxUp.	
+F	RecipeCard.Content.Item_Cook_C_17_LightEmission.	
+F	RecipeCard.Content.Item_Cook_C_17_NotSlippy.	
+F	RecipeCard.Content.Item_Cook_C_17_QuietnessUp.	
+F	RecipeCard.Content.Item_Cook_C_17_ResistBurn.	
+F	RecipeCard.Content.Item_Cook_C_17_ResistCold.	
+F	RecipeCard.Content.Item_Cook_C_17_ResistElectric.	
+F	RecipeCard.Content.Item_Cook_C_17_ResistHot.	
+F	RecipeCard.Content.Item_Cook_C_17_StaminaRecover.	
+F	RecipeCard.Content.Item_Cook_D_01.	
+F	RecipeCard.Content.Item_Cook_D_02.	
+F	RecipeCard.Content.Item_Cook_D_03.	
+F	RecipeCard.Content.Item_Cook_D_04.	
+F	RecipeCard.Content.Item_Cook_D_05.	
+F	RecipeCard.Content.Item_Cook_D_06.	
+F	RecipeCard.Content.Item_Cook_D_07.	
+F	RecipeCard.Content.Item_Cook_D_08.	
+F	RecipeCard.Content.Item_Cook_D_09.	
+F	RecipeCard.Content.Item_Cook_D_10.	
+F	RecipeCard.Content.Item_Cook_E_01.	
+F	RecipeCard.Content.Item_Cook_E_02.	
+F	RecipeCard.Content.Item_Cook_E_03.	
+F	RecipeCard.Content.Item_Cook_E_04.	
+F	RecipeCard.Content.Item_Cook_F_01.	
+F	RecipeCard.Content.Item_Cook_F_02.	
+F	RecipeCard.Content.Item_Cook_F_03.	
+F	RecipeCard.Content.Item_Cook_F_04.	
+F	RecipeCard.Content.Item_Cook_G_02.	
+F	RecipeCard.Content.Item_Cook_G_03.	
+F	RecipeCard.Content.Item_Cook_G_04.	
+F	RecipeCard.Content.Item_Cook_G_05.	
+F	RecipeCard.Content.Item_Cook_G_06.	
+F	RecipeCard.Content.Item_Cook_G_09.	
+F	RecipeCard.Content.Item_Cook_G_10.	
+F	RecipeCard.Content.Item_Cook_G_11.	
+F	RecipeCard.Content.Item_Cook_G_12.	
+F	RecipeCard.Content.Item_Cook_G_13.	
+F	RecipeCard.Content.Item_Cook_G_14.	
+F	RecipeCard.Content.Item_Cook_G_15.	
+F	RecipeCard.Content.Item_Cook_G_16.	
+F	RecipeCard.Content.Item_Cook_G_17.	
+F	RecipeCard.Content.Item_Cook_H_01.	
+F	RecipeCard.Content.Item_Cook_H_02.	
+F	RecipeCard.Content.Item_Cook_H_03.	
+F	RecipeCard.Content.Item_Cook_I_01.	
+F	RecipeCard.Content.Item_Cook_I_02.	
+F	RecipeCard.Content.Item_Cook_I_03.	
+F	RecipeCard.Content.Item_Cook_I_04.	
+F	RecipeCard.Content.Item_Cook_I_05.	
+F	RecipeCard.Content.Item_Cook_I_06.	
+F	RecipeCard.Content.Item_Cook_I_07.	
+F	RecipeCard.Content.Item_Cook_I_08.	
+F	RecipeCard.Content.Item_Cook_I_09.	
+F	RecipeCard.Content.Item_Cook_I_10.	
+F	RecipeCard.Content.Item_Cook_I_11.	
+F	RecipeCard.Content.Item_Cook_I_12.	
+F	RecipeCard.Content.Item_Cook_I_13.	
+F	RecipeCard.Content.Item_Cook_I_14.	
+F	RecipeCard.Content.Item_Cook_I_15.	
+F	RecipeCard.Content.Item_Cook_I_16.	
+F	RecipeCard.Content.Item_Cook_I_17.	
+F	RecipeCard.Content.Item_Cook_J_01.	
+F	RecipeCard.Content.Item_Cook_J_02.	
+F	RecipeCard.Content.Item_Cook_J_03.	
+F	RecipeCard.Content.Item_Cook_J_04.	
+F	RecipeCard.Content.Item_Cook_J_05.	
+F	RecipeCard.Content.Item_Cook_J_06.	
+F	RecipeCard.Content.Item_Cook_J_07.	
+F	RecipeCard.Content.Item_Cook_J_08.	
+F	RecipeCard.Content.Item_Cook_J_09.	
+F	RecipeCard.Content.Item_Cook_K_01.	
+F	RecipeCard.Content.Item_Cook_K_02.	
+F	RecipeCard.Content.Item_Cook_K_03.	
+F	RecipeCard.Content.Item_Cook_K_04.	
+F	RecipeCard.Content.Item_Cook_K_05.	
+F	RecipeCard.Content.Item_Cook_K_06.	
+F	RecipeCard.Content.Item_Cook_K_07.	
+F	RecipeCard.Content.Item_Cook_K_08.	
+F	RecipeCard.Content.Item_Cook_K_09.	
+F	RecipeCard.Content.Item_Cook_L_01.	
+F	RecipeCard.Content.Item_Cook_L_02.	
+F	RecipeCard.Content.Item_Cook_L_03.	
+F	RecipeCard.Content.Item_Cook_L_04.	
+F	RecipeCard.Content.Item_Cook_L_05.	
+F	RecipeCard.Content.Item_Cook_M_01.	
+F	RecipeCard.Content.Item_Cook_N_01.	
+F	RecipeCard.Content.Item_Cook_N_02.	
+F	RecipeCard.Content.Item_Cook_N_03.	
+F	RecipeCard.Content.Item_Cook_N_04.	
+F	RecipeCard.Content.Item_Cook_O_01.	
+F	RecipeCard.Content.Item_Cook_O_02.	
+F	RecipeCard.Content.Item_Cook_P_01.	
+F	RecipeCard.Content.Item_Cook_P_02.	
+F	RecipeCard.Content.Item_Cook_P_03.	
+F	RecipeCard.Content.Item_Cook_P_04.	
+F	RecipeCard.Content.Item_Cook_P_05.	
+F	RecipeCard.Content.Item_Cook_Q_01.	
+F	RecipeCard.Content.Item_Cook_Q_02.	
+F	RecipeCard.Content.Item_Cook_Q_03.	
+F	RecipeCard.Content.Item_Cook_Q_04.	
+F	RecipeCard.Content.Item_Cook_Q_05.	
+F	RecipeCard.Content.Item_Cook_Q_06.	
+F	RecipeCard.Content.Item_Cook_Q_07.	
+F	RecipeCard.Content.Item_Cook_Q_08.	
+F	RecipeCard.Content.Item_Cook_Q_09.	
+F	RecipeCard.Content.Item_Cook_Q_10.	
+F	RecipeCard.Content.Item_Cook_R_01.	
+F	RecipeCard.Content.Item_Cook_R_02.	
+F	RecipeCard.Content.Item_Cook_R_03.	
+F	RecipeCard.Content.Item_Cook_R_04.	
+F	RecipeCard.Content.Item_Cook_R_05.	
+F	RecipeCard.Content.Item_Cook_R_06.	
+F	RecipeCard.Content.Item_Cook_R_07.	
+F	RecipeCard.Content.Item_Cook_R_08.	
+F	RecipeCard.Content.Item_Cook_R_09.	
+F	RecipeCard.Content.Item_Cook_R_10.	
+F	RecipeCard.Content.Item_Cook_S_01.	
+F	RecipeCard.Content.Item_Cook_S_02.	
+F	RecipeCard.Content.Item_Cook_S_03.	
+F	RecipeCard.Content.Item_Cook_S_04.	
+F	RecipeCard.Content.Item_Cook_S_05.	
+F	RecipeCard.Content.Item_Cook_S_06.	
+F	RecipeCard.Content.Item_Cook_S_07.	
+F	RecipeCard.Content.Item_Cook_S_08.	
+F	RecipeCard.Content.Item_Cook_S_09.	
+F	RecipeCard.Content.Item_Cook_S_10.	
+F	RecipeCard.Content.Item_RoastFish_01.	
+F	RecipeCard.Content.Item_RoastFish_01_L.	
+F	RecipeCard.Content.Item_RoastFish_02.	
+F	RecipeCard.Content.Item_RoastFish_03.	
+F	RecipeCard.Content.Item_RoastFish_03_C.	
+F	RecipeCard.Content.Item_RoastFish_03_D.	
+F	RecipeCard.Content.Item_RoastFish_03_J.	
+F	RecipeCard.Content.Item_RoastFish_04.	
+F	RecipeCard.Content.Item_RoastFish_07.	
+F	RecipeCard.Content.Item_RoastFish_07_E.	
+F	RecipeCard.Content.Item_RoastFish_07_Z.	
+F	RecipeCard.Content.Item_RoastFish_09.	
+F	RecipeCard.Content.Item_RoastFish_09_F.	
+F	RecipeCard.Content.Item_RoastFish_13.	
+F	RecipeCard.Content.Item_RoastFish_15.	
+F	RecipeCard.Content.Item_RoastFish_15_K.	
+F	RecipeCard.Content.Item_RoastFish_15_O.	
+F	RecipeCard.Content.Item_RoastFish_16.	
+F	RecipeCard.Content.Item_RoastFish_18.	
+F	RecipeCard.Content.Item_Roast_01.	
+F	RecipeCard.Content.Item_Roast_02.	
+F	RecipeCard.Content.Item_Roast_03.	
+F	RecipeCard.Content.Item_Roast_04.	
+F	RecipeCard.Content.Item_Roast_05.	
+F	RecipeCard.Content.Item_Roast_06.	
+F	RecipeCard.Content.Item_Roast_07.	
+F	RecipeCard.Content.Item_Roast_08.	
+F	RecipeCard.Content.Item_Roast_10.	
+F	RecipeCard.Content.Item_Roast_11.	
+F	RecipeCard.Content.Item_Roast_12.	
+F	RecipeCard.Content.Item_Roast_13.	
+F	RecipeCard.Content.Item_Roast_15.	
+F	RecipeCard.Content.Item_Roast_16.	
+F	RecipeCard.Content.Item_Roast_18.	
+F	RecipeCard.Content.Item_Roast_19.	
+F	RecipeCard.Content.Item_Roast_24.	
+F	RecipeCard.Content.Item_Roast_27.	
+F	RecipeCard.Content.Item_Roast_28.	
+F	RecipeCard.Content.Item_Roast_31.	
+F	RecipeCard.Content.Item_Roast_32.	
+F	RecipeCard.Content.Item_Roast_33.	
+F	RecipeCard.Content.Item_Roast_36.	
+F	RecipeCard.Content.Item_Roast_37.	
+F	RecipeCard.Content.Item_Roast_38.	
+F	RecipeCard.Content.Item_Roast_39.	
+F	RecipeCard.Content.Item_Roast_40.	
+F	RecipeCard.Content.Item_Roast_41.	
+F	RecipeCard.Content.Item_Roast_45.	
+F	RecipeCard.Content.Item_Roast_46.	
+F	RecipeCard.Content.Item_Roast_48.	
+F	RecipeCard.Content.Item_Roast_49.	
+F	RecipeCard.Content.Item_Roast_50.	
+F	RecipeCard.Content.Item_Roast_51.	
+F	RecipeCard.Content.Item_Roast_52.	
+F	RecipeCard.Content.Item_Roast_53.	
+F	RecipeCard.Content.Item_Roast_54.	
+F	RecipeCard.Content.Item_Roast_55.	
+F	RecipeCard.Content.Item_Roast_56.	
+F	RecipeCard.Content.Item_Roast_58.	
+F	RecipeCard.Content.Item_Roast_59.	
+F	RecycleBoxData.11015094637093146118.EjectNum.	
+F	RecycleBoxData.11115447318048549580.EjectNum.	
+F	RecycleBoxData.12031291170945200222.EjectNum.	
+F	RecycleBoxData.1239041309371073748.EjectNum.	
+F	RecycleBoxData.1295595582221552811.EjectNum.	
+F	RecycleBoxData.1356218468874614116.EjectNum.	
+F	RecycleBoxData.1366206746798740666.EjectNum.	
+F	RecycleBoxData.15205531352253250869.EjectNum.	
+F	RecycleBoxData.15451615410629823334.EjectNum.	
+F	RecycleBoxData.15467851743395390442.EjectNum.	
+F	RecycleBoxData.15575356905878991466.EjectNum.	
+F	RecycleBoxData.16070251021340899088.EjectNum.	
+F	RecycleBoxData.16384479221673125997.EjectNum.	
+F	RecycleBoxData.17433148769607751574.EjectNum.	
+F	RecycleBoxData.17664154686634921768.EjectNum.	
+F	RecycleBoxData.18046809928678434263.EjectNum.	
+F	RecycleBoxData.18116875701019036673.EjectNum.	
+F	RecycleBoxData.18190666740725697704.EjectNum.	
+F	RecycleBoxData.18210954504481072128.EjectNum.	
+F	RecycleBoxData.18338342182923259111.EjectNum.	
+F	RecycleBoxData.1974508051681740815.EjectNum.	
+F	RecycleBoxData.2797201585583573628.EjectNum.	
+F	RecycleBoxData.3335311452256716214.EjectNum.	
+F	RecycleBoxData.5029380551850697234.EjectNum.	
+F	RecycleBoxData.5456563061356513399.EjectNum.	
+F	RecycleBoxData.5618536671597422861.EjectNum.	
+F	RecycleBoxData.6574360356613525746.EjectNum.	
+F	RecycleBoxData.7833620787124592938.EjectNum.	
+F	RecycleBoxData.81618141019492151.EjectNum.	
+F	RecycleBoxData.9420253473696152512.EjectNum.	
+F	ReplaceblePicture.	
+F	ShieldStand.EquipInfo.Content.	
+F	SortPattern.	
+T	TempName.	
+F	WeaponStand.EquipInfo.Content.	
+F	DeadHorseList.Body.	.Blue
+F	DeadHorseList.Body.	.Green
+F	DeadHorseList.Body.	.Red
+T	EnemyBattleData.	.DefeatedNoDamageCount
+T	EnemyBattleData.	.GuardJustCount
+T	EnemyBattleData.	.HeadShotCount
+T	EnemyBattleData.	.JustAvoidCount
+F	LastWildHorse.Body.	.Blue
+F	LastWildHorse.Body.	.Green
+F	LastWildHorse.Body.	.Red
+F	MapData.IconData.	.Pos
+F	MapData.LargeDungeon.	.IsGetMap
+F	OwnedHorseList.Body.	.Blue
+F	OwnedHorseList.Body.	.Green
+F	OwnedHorseList.Body.	.Red
+T	PictureBookData.	.IsNew
+T	PictureBookData.	.State
+F	PlacementShop_SoldNum.	.Armor_009_Upper
+F	PlacementShop_SoldNum.	.Armor_011_Upper
+F	PlayerStatus.Companion.	.CurrentPos
+F	PlayerStatus.Companion.	.IsFollowMode
+F	PlayerStatus.Companion.	.IsGet
+F	PlayerStatus.Companion.	.IsGoThroughAirWall
+F	PlayerStatus.Companion.	.IsGoThroughAirWallPrepare
+F	PlayerStatus.Companion.	.IsLeaveFollower
+F	PlayerStatus.Companion.	.IsPlayedSoulSageFirstAppearanceEvent
+F	PlayerStatus.Companion.	.IsSageDynamicGenerate
+F	PlayerStatus.Companion.	.IsSummon
+F	PlayerStatus.Companion.	.JoiningCondition
+F	PlayerStatus.Companion.	.RemainingEnergy
+F	Pouch.	.EquipIndex
+F	Pouch.	.IsEnableShortcut
+F	Pouch.	.IsValid
+F	Pouch.	.ValidNum
+F	RaumiGolemAttachment.	.Life
+F	RaumiGolemAttachment.	.Name
+F	RaumiGolemAttachment.	.RaumiControlLife
+T	ReadyMadeAutoBuilderDraft.	.IsFavorite
+T	ReadyMadeAutoBuilderDraft.	.IsNew
+T	ReadyMadeAutoBuilderDraft.	.IsOwned
+T	RecipeCard.Content.	.IsCooked
+T	RecipeCard.Content.	.IsNew
+T	RecipeCard.Content.	.LatestLogIndex
+T	RecycleBoxData.	.IsVisit
+F	Shop_SoldNum.	.Animal_Insect_A
+F	Shop_SoldNum.	.Animal_Insect_AG
+F	Shop_SoldNum.	.Animal_Insect_B
+F	Shop_SoldNum.	.Animal_Insect_E
+F	Shop_SoldNum.	.Animal_Insect_H
+F	Shop_SoldNum.	.Animal_Insect_M
+F	Shop_SoldNum.	.Animal_Insect_Q
+F	Shop_SoldNum.	.Animal_Insect_R
+F	Shop_SoldNum.	.Animal_Insect_X
+F	Shop_SoldNum.	.Armor_005_Head
+F	Shop_SoldNum.	.Armor_005_Lower
+F	Shop_SoldNum.	.Armor_005_Upper
+F	Shop_SoldNum.	.Armor_1096_Head
+F	Shop_SoldNum.	.Armor_1096_Lower
+F	Shop_SoldNum.	.Armor_1096_Upper
+F	Shop_SoldNum.	.Armor_1141_Head
+F	Shop_SoldNum.	.Armor_1141_Lower
+F	Shop_SoldNum.	.Armor_1141_Upper
+F	Shop_SoldNum.	.Armor_116_Upper
+F	Shop_SoldNum.	.Armor_160_Head
+F	Shop_SoldNum.	.Armor_160_Lower
+F	Shop_SoldNum.	.Armor_160_Upper
+F	Shop_SoldNum.	.Armor_171_Head
+F	Shop_SoldNum.	.Armor_171_Lower
+F	Shop_SoldNum.	.Armor_171_Upper
+F	Shop_SoldNum.	.Armor_172_Head
+F	Shop_SoldNum.	.Armor_173_Head
+F	Shop_SoldNum.	.Armor_174_Head
+F	Shop_SoldNum.	.Armor_174_Lower
+F	Shop_SoldNum.	.Armor_174_Upper
+F	Shop_SoldNum.	.Armor_175_Upper
+F	Shop_SoldNum.	.Armor_176_Head
+F	Shop_SoldNum.	.Armor_177_Head
+F	Shop_SoldNum.	.Armor_178_Head
+F	Shop_SoldNum.	.Armor_180_Head
+F	Shop_SoldNum.	.Armor_180_Lower
+F	Shop_SoldNum.	.Armor_180_Upper
+F	Shop_SoldNum.	.Armor_200_Head
+F	Shop_SoldNum.	.Armor_200_Lower
+F	Shop_SoldNum.	.Armor_200_Upper
+F	Shop_SoldNum.	.Armor_205_Head
+F	Shop_SoldNum.	.Armor_205_Lower
+F	Shop_SoldNum.	.Armor_205_Upper
+F	Shop_SoldNum.	.Armor_210_Head
+F	Shop_SoldNum.	.Armor_210_Lower
+F	Shop_SoldNum.	.Armor_210_Upper
+F	Shop_SoldNum.	.Armor_215_Head
+F	Shop_SoldNum.	.Armor_215_Lower
+F	Shop_SoldNum.	.Armor_215_Upper
+F	Shop_SoldNum.	.Armor_220_Head
+F	Shop_SoldNum.	.Armor_225_Head
+F	Shop_SoldNum.	.Armor_225_Lower
+F	Shop_SoldNum.	.Armor_225_Upper
+F	Shop_SoldNum.	.Armor_230_Head
+F	Shop_SoldNum.	.Armor_230_Lower
+F	Shop_SoldNum.	.Armor_230_Upper
+F	Shop_SoldNum.	.BombFruit
+F	Shop_SoldNum.	.ConfusionFruit
+T	Shop_SoldNum.	.Energy_Material_01
+T	Shop_SoldNum.	.Energy_Material_03
+F	Shop_SoldNum.	.FireFruit
+T	Shop_SoldNum.	.Item_Enemy_130
+T	Shop_SoldNum.	.Item_Enemy_131
+F	Shop_SoldNum.	.Item_Enemy_40
+F	Shop_SoldNum.	.Item_Enemy_57
+F	Shop_SoldNum.	.Item_FishGet_A
+F	Shop_SoldNum.	.Item_FishGet_F
+F	Shop_SoldNum.	.Item_Fruit_A
+F	Shop_SoldNum.	.Item_Fruit_I
+F	Shop_SoldNum.	.Item_Fruit_J
+F	Shop_SoldNum.	.Item_Fruit_M
+F	Shop_SoldNum.	.Item_InsectGet_O
+F	Shop_SoldNum.	.Item_Material_01
+F	Shop_SoldNum.	.Item_Material_03
+F	Shop_SoldNum.	.Item_Material_04
+F	Shop_SoldNum.	.Item_Material_05
+F	Shop_SoldNum.	.Item_Material_06
+F	Shop_SoldNum.	.Item_Material_07
+F	Shop_SoldNum.	.Item_Material_09
+F	Shop_SoldNum.	.Item_Material_10
+F	Shop_SoldNum.	.Item_Material_11
+F	Shop_SoldNum.	.Item_Meat_01
+F	Shop_SoldNum.	.Item_MushroomGet_D
+F	Shop_SoldNum.	.Item_MushroomGet_K
+F	Shop_SoldNum.	.Item_Mushroom_A
+F	Shop_SoldNum.	.Item_Mushroom_C
+F	Shop_SoldNum.	.Item_Mushroom_E
+F	Shop_SoldNum.	.Item_Mushroom_L
+F	Shop_SoldNum.	.Item_Mushroom_M
+F	Shop_SoldNum.	.Item_Ore_H
+F	Shop_SoldNum.	.Item_PlantGet_M
+F	Shop_SoldNum.	.LightBall_Small
+F	Shop_SoldNum.	.NormalArrow
+T	Shop_SoldNum.	.Obj_ArrowBundle_A_01
+F	Shop_SoldNum.	.Obj_ArrowBundle_A_02
+F	Shop_SoldNum.	.SmokeFruit
+F	Shop_SoldNum.	.WaterFruit
+F	Shop_SoldNum.	.Weapon_Lsword_057
+F	Shop_SoldNum.	.Weapon_Lsword_059
+F	Shop_SoldNum.	.Weapon_Lsword_060
+F	Shop_SoldNum.	.Weapon_Lsword_161
+F	Shop_SoldNum.	.Weapon_Shield_057
+F	Shop_SoldNum.	.Weapon_Spear_161
+F	Shop_SoldNum.	.Weapon_Sword_058
+F	Shop_SoldNum.	.Weapon_Sword_059
+F	Shop_SoldNum.	.Weapon_Sword_161
+F	PlacementShop_SoldNum.Npc_HatenoVillage019.	
+F	PlacementShop_SoldNum.Npc_HighMountain008.	
+F	PlacementShop_SoldNum.Npc_HighMountain035.	
+F	PlacementShop_SoldNum.Npc_Kakariko012.	
+F	PlacementShop_SoldNum.Npc_Road_027.	
+F	PlacementShop_SoldNum.Npc_SouthernVillage005.	
+F	PlacementShop_SoldNum.Npc_goron004.	
+F	PlacementShop_SoldNum.Npc_oasis005.	
+F	PlacementShop_SoldNum.Npc_oasis012.	
+F	PlacementShop_SoldNum.Npc_oasis015.	
+F	Shop_SoldNum.FldObj_AmosStatue_A_02.	
+F	Shop_SoldNum.NPC_Lanayru001.	
+F	Shop_SoldNum.Npc_AncientAssistant003.	
+F	Shop_SoldNum.Npc_Assassin_003.	
+F	Shop_SoldNum.Npc_Assassin_Junior_Azito002.	
+F	Shop_SoldNum.Npc_Assassin_Junior_Azito004.	
+F	Shop_SoldNum.Npc_Assassin_Junior_Azito005.	
+F	Shop_SoldNum.Npc_Attacked_009_Road.	
+F	Shop_SoldNum.Npc_Goron005.	
+F	Shop_SoldNum.Npc_Goron009.	
+F	Shop_SoldNum.Npc_Goron010.	
+F	Shop_SoldNum.Npc_Goron019.	
+F	Shop_SoldNum.Npc_Goron_Cafe001.	
+F	Shop_SoldNum.Npc_HatenoVillage002.	
+F	Shop_SoldNum.Npc_HatenoVillage019.	
+F	Shop_SoldNum.Npc_HatenoVillage019_SisterA.	
+F	Shop_SoldNum.Npc_HatenoVillage025.	
+F	Shop_SoldNum.Npc_HighMountain008.	
+F	Shop_SoldNum.Npc_HighMountain010.	
+F	Shop_SoldNum.Npc_HighMountain021.	
+F	Shop_SoldNum.Npc_HighMountain034.	
+F	Shop_SoldNum.Npc_HighMountain035.	
+F	Shop_SoldNum.Npc_HorseBuyer.	
+F	Shop_SoldNum.Npc_HorseBuyer_01.	
+F	Shop_SoldNum.Npc_HorseBuyer_01_01.	
+F	Shop_SoldNum.Npc_HorseBuyer_02.	
+F	Shop_SoldNum.Npc_HorseBuyer_03.	
+F	Shop_SoldNum.Npc_HorseBuyer_04.	
+F	Shop_SoldNum.Npc_Kakariko010.	
+F	Shop_SoldNum.Npc_Kakariko012.	
+F	Shop_SoldNum.Npc_Kakariko014.	
+F	Shop_SoldNum.Npc_Lanayru004.	
+F	Shop_SoldNum.Npc_RoadShop_01.	
+F	Shop_SoldNum.Npc_Road_015_Road.	
+F	Shop_SoldNum.Npc_Road_015_Road_Hateno.	
+F	Shop_SoldNum.Npc_Road_027.	
+F	Shop_SoldNum.Npc_Road_031.	
+F	Shop_SoldNum.Npc_Road_046.	
+F	Shop_SoldNum.Npc_SmallOasis004.	
+F	Shop_SoldNum.Npc_SmallOasis009.	
+F	Shop_SoldNum.Npc_SmallOasis010.	
+F	Shop_SoldNum.Npc_SouthernVillage005.	
+F	Shop_SoldNum.Npc_SouthernVillage014.	
+F	Shop_SoldNum.Npc_TripMaster_00.	
+F	Shop_SoldNum.Npc_TripMaster_01.	
+F	Shop_SoldNum.Npc_TripMaster_02.	
+F	Shop_SoldNum.Npc_TripMaster_03.	
+F	Shop_SoldNum.Npc_TripMaster_04.	
+F	Shop_SoldNum.Npc_TripMaster_05.	
+F	Shop_SoldNum.Npc_TripMaster_07.	
+F	Shop_SoldNum.Npc_TripMaster_08.	
+F	Shop_SoldNum.Npc_TripMaster_09.	
+F	Shop_SoldNum.Npc_TripMaster_10.	
+F	Shop_SoldNum.Npc_TripMaster_11.	
+F	Shop_SoldNum.Npc_TripMaster_12.	
+F	Shop_SoldNum.Npc_TripMaster_13.	
+F	Shop_SoldNum.Npc_TripMaster_14.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_BaseCamp_01.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_FirstIsland_21.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_FirstIsland_22.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0002.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0003.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0004.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0005.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0006.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0007.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0008.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0009.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0010.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0012.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0013.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0014.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0015.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0016.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0017.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0018.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0019.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0020.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0022.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0024.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0025.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_Minus0026.	
+F	Shop_SoldNum.Npc_Zonau_Golem_Servant_ZonauChallenge_01.	
+F	Shop_SoldNum.Npc_Zora002.	
+F	Shop_SoldNum.Npc_goron002.	
+F	Shop_SoldNum.Npc_goron004.	
+F	Shop_SoldNum.Npc_kokiri003.	
+F	Shop_SoldNum.Npc_kokiri004.	
+F	Shop_SoldNum.Npc_oasis002.	
+F	Shop_SoldNum.Npc_oasis005.	
+F	Shop_SoldNum.Npc_oasis012.	
+F	Shop_SoldNum.Npc_oasis015.	
+F	Shop_SoldNum.Npc_oasis043.	
+F	Shop_SoldNum.Npc_oasis044.	
+F	Shop_SoldNum.Npc_oasis045.	
+F	Shop_SoldNum.Npc_oasis046.	
+F	Shop_SoldNum.Obj_HatenoLaboBook_A_01.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_01.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_02.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_03.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_04.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_05.	
+F	Shop_SoldNum.TwnObj_DemonStatue_C_06.	
+F	1stTalked_	
+F	AkkareBase_	
+F	All_	
+F	Armor_	
+F	BZ_	
+F	BallBring_	
+F	BaseCamp_	
+F	BattleStart_	
+F	BlindRuins_	
+F	BuildHouse_	
+F	BuildingMaterialsTutorial_	
+F	Canyon_	
+F	CaveBase_	
+F	Cave_	
+T	Circuit_	
+F	CollectObject_	
+F	Complete_	
+F	Connect_	
+F	DeepHoleSurvey2_	
+F	DefetHugeEnemy_	
+F	DemonStatueShop_	
+F	DoNotZonauMagic_	
+F	Dragon_	
+F	ExcludeChoice_	
+F	Fairy2_	
+F	Fairy_	
+F	FindSunaNui_	
+F	FirstPlateauBase_	
+F	FirstSkyIslandReturns_	
+F	Firstskyisland_	
+F	FldObj_	
+F	Genko_	
+F	GerudoUGPrison_	
+F	Gerudo_	
+F	GetCamera_	
+F	GiantHorse_	
+F	GoneSnowQueen_	
+F	Goron036_	
+F	Goron_	
+F	GotoFironeZonauRemains_	
+F	GroundPaintingAir01_	
+F	HatenoMessageBoard_	
+F	HatenoSchool_	
+T	Hateno_	
+F	HaveKnownDemonStatue_	
+F	HaveTalked_	
+F	Hebra_	
+T	HeroStatues_	
+F	HorseAssociationCustum003_	
+F	HorseInnChallenge001_	
+F	HorseInnChallenge007_	
+F	HorseInn_	
+F	Horse_	
+F	HyruleCastleIncident_	
+F	IceMaking_	
+F	IchikaraChallenge01_	
+F	IchikaraChallenge03_	
+F	Ichikara_	
+F	IllnessStartsWithFeelings_	
+F	IsActivated_	
+F	IsAppear_	
+F	IsGetReward_	
+F	Item_	
+F	Know_	
+F	Korok_	
+F	LargeDungeonFire_	
+F	LargeDungeonWater_	
+F	LargeDungeonWind_	
+F	Lodge_	
+F	LookingForTheVoiceLord_	
+F	MainChallenge_	
+F	MaronBed_	
+F	MedohArmor_	
+T	MercenaryChallenge_	
+F	MercenarySoldier_	
+F	MiniGame_	
+F	Minus_	
+F	MushroomSisters_	
+F	MyHomeBuilder_	
+F	NPC_	
+F	Nazley_	
+T	NewsPaper_	
+F	NpcOasis027_	
+F	NpcOasisMilkE_	
+F	NpcOasisWaterChannel_	
+F	NpcTalk_	
+T	Npc_	
+F	NushiShop_	
+F	Obj_	
+F	OldKorok_	
+F	OpenWarpPoint_	
+F	Opening_	
+F	Orchestra03_	
+F	Orchestra04_	
+F	Orchestra_	
+F	PhotoSpot_	
+F	PostmanTalk_	
+F	Revive_	
+F	RitoBridgeRepair_	
+F	RitoHatago001_	
+F	Rito_	
+F	SageOfFire_	
+T	SageOfGerudo_	
+F	SageOfSky_	
+T	SageOfSoul_	
+F	SageOfWind_	
+T	SageOfZora_	
+F	Sage_	
+F	SageofZora_	
+F	SaihateSubjugation_	
+F	SearchCaravan_	
+F	SecretBase_	
+F	SecretClub_	
+F	ShieldSurfing_	
+F	SkyIsland0001_	
+F	SkyIsland0002_	
+F	SkyIsland0003_	
+F	SkyIsland0012_	
+F	SkyIsland0013_	
+F	SkyIsland0014_	
+F	SnowyMountainSurfing_	
+F	SouthHatago_	
+T	Step_	
+F	SunazarashiSP_	
+F	TakeOfIce_	
+F	Talked_	
+F	TreasureOfLambda_	
+F	Tribune01_	
+F	Tribune02_	
+F	Tribune03_	
+F	Tribune05_	
+F	Tribune07_	
+F	Tribune10_	
+F	Tribune11_	
+F	Tulin_	
+F	UMiiVillage003_	
+F	UMiiVillage031_	
+F	UndergroundBoss_	
+T	Uotori_	
+F	WellCollection_	
+F	WhichIsStronger_	
+F	World_	
+F	ZonauReliefSearch_	
+F	Zora_	
+F	gather_	
+F	isArrived_	
+F	isFirstTalk_	
+F	isTalked_	
+F		_01
+F		_02
+F		_03
+F		_04
+F		_Appear
+F		_Finish
+F		_FirstTalk
+F		_NPCZonauGolem
+F		_Reward
+F		_Start
+F		_Talk
+F		_Talk01
+F		_Talk02
+F		_Talk03
+F		_TalkBranch1
+F		_TalkBranch2
+F		_isFirstTalk
+T	Shop_	

@@ -162,7 +162,29 @@ public static partial class PinwickMergeProvider
         string? pinwickRootDir = null,
         bool enableDebug = false,
         Services.ModReviewStateStore? reviewState = null)
+        => CreatePinwickChangelog(
+            profile,
+            modsFolderPath,
+            locales,
+            tkRom,
+            out _,
+            sidecarFolderPath,
+            pinwickRootDir,
+            enableDebug,
+            reviewState);
+
+    public static TkChangelog? CreatePinwickChangelog(
+        TkProfile profile,
+        string modsFolderPath,
+        string[] locales,
+        ITkRom tkRom,
+        out IReadOnlyList<string> generatedGameDataNames,
+        string? sidecarFolderPath = null,
+        string? pinwickRootDir = null,
+        bool enableDebug = false,
+        Services.ModReviewStateStore? reviewState = null)
     {
+        generatedGameDataNames = [];
         try {
             var enabledMods = profile.Mods
                 .Where(static pm => pm.IsEnabled)
@@ -207,12 +229,40 @@ public static partial class PinwickMergeProvider
                 "[Pinwick] Compiling dynamic Pinwick changelog for {Count} lead(s) ({Fresh} new, {Older} older, debug={Debug}): {Leads}",
                 leads.Count, freshCount, leads.Count - freshCount, enableDebug, string.Join(", ", leads.Select(static l => l.Key)));
 
+            generatedGameDataNames = CollectGeneratedGameDataNames(leads);
             return BuildPinwickChangelog(leads, targetLocales, tkRom, pinwickRootDir, enableDebug);
         }
         catch (Exception ex) {
             TkLog.Instance.LogError(ex, "[Pinwick] Failed to build dynamic Pinwick changelog; continuing merge without auto-Pinwick.");
             return null;
         }
+    }
+
+    private static List<string> CollectGeneratedGameDataNames(List<CompiledLead> leads)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal) { "CC_HO.Met" };
+        foreach (var lead in leads) {
+            names.Add(MarkedFlag(lead.Key));
+            names.Add($"Step_{Cid(lead.Key)}");
+            names.Add($"ChallengeLogState_Challenge.{Cid(lead.Key)}");
+            if (!string.IsNullOrWhiteSpace(lead.ChallengeId)) {
+                names.Add($"Step_{lead.ChallengeId}");
+                names.Add($"ChallengeLogState_Challenge.{lead.ChallengeId}");
+            }
+            foreach (var cf in lead.ClearFlags) {
+                if (!string.IsNullOrWhiteSpace(cf)) {
+                    names.Add(cf);
+                }
+            }
+            foreach (var df in lead.DebugFlags) {
+                foreach (var (flag, _) in df.Flags) {
+                    if (!string.IsNullOrWhiteSpace(flag)) {
+                        names.Add(flag);
+                    }
+                }
+            }
+        }
+        return [.. names];
     }
 
     private static List<(TkChangelog Changelog, TkModOption? Option)> GetActiveChangelogs(TkProfileMod profileMod)

@@ -68,6 +68,10 @@ We also inject an event into any relevant quest to clear off the Lead once the m
 - **Version-tied reset & right-click restore:** Both marks stay quiet until a mod or sub-option's version number bumps; right-clicking any mod or option row lets you mark it seen/new or restore a cleared warning without adding toolbar clutter.
 - Keeps warning, update, and pending-merge tooltips concise (raw `[!WARNING]`, `## New in this version`, and `Source: ...zip` stripped from option-row tooltips), with clickable amber update arrows, saved window size/maximized state, uncapped left-pane title width, option groups expanded by default (configurable in Settings), and newly added multi-option mods opening on Options.
 
+### 8. Save Editor Mod Variables CSV & Persistent Merge History
+- **Background Save Editor CSV (`mod-gamedata.csv`):** After Merge completes (adding zero wait to Merge itself), TKMM-CC exports all non-vanilla saved 32-bit GameData variables from the merged stack to `<MergedOutput>/mod-gamedata.csv` in Marc Robledo TOTK Master Editor format (Unix `\n`, `EnumValues;` lines emitted first, 64-bit/unsaved entries excluded). Scans mod files once per installed mod/option version (cached under `.data2/gamedata-word-cache/`), pools words across all enabled mods so shared/cross-mod variables resolve cleanly, cancels and restarts cleanly on a new Merge, swaps the file atomically, and skips work when re-merging an unchanged stack. Accessible via **Tools -> Open Save Editor CSV**.
+- **Chronological Merge History (`merge-history.jsonl`):** Appends a compact JSONL entry on every Merge (UTC + local timestamp, profile name, output path, ordered mods, versions, enabled sub-options, and exact diff from the previous merge) to both `.data2/merge-history.jsonl` and `<MergedOutput>/merge-history.jsonl` (rolling cap of 250 merges; preserved across `Empty Merge Output`), plus logs a readable summary into `Logs/*.log`. Accessible via **Tools -> Open Merge History**.
+
 ---
 
 ## Planned Patches (Roadmap)

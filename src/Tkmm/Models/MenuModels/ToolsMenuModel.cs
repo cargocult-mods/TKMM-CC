@@ -21,12 +21,24 @@ public sealed class ToolsMenuModel
     {
         return MergeActions.Instance.OpenMergedOutput();
     }
+
+    [TkMenu(TkLocale.Menu_ToolsOpenSaveEditorCsv, TkLocale.Menu_Tools, Icon = "fa-solid fa-file-csv")]
+    public static Task OpenSaveEditorCsv()
+    {
+        return MergeActions.Instance.OpenSaveEditorCsv();
+    }
+
+    [TkMenu(TkLocale.Menu_ToolsOpenMergeHistory, TkLocale.Menu_Tools, Icon = "fa-solid fa-clock-rotate-left")]
+    public static Task OpenMergeHistory()
+    {
+        return MergeActions.Instance.OpenMergeHistory();
+    }
 #endif
     
     [TkMenu(TkLocale.Menu_ToolsEmptyMergeOutput, TkLocale.Menu_Tools, InputGesture = "Alt + Delete", Icon = "fa-solid fa-trash-xmark")]
     public static void EmptyMergeOutput()
     {
-        TKMM.EmptyMergeOutput(TKMM.MergedOutputFolder);
+        TKMM.EmptyMergeOutput(TKMM.MergedOutputFolder, removeSaveEditorCsv: true);
     }
 
     [TkMenu(TkLocale.Menu_ToolsResetConfigAndRestart, TkLocale.Menu_Tools, Icon = "fa-solid fa-rotate-left")]

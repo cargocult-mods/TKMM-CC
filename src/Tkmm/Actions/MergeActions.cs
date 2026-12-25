@@ -10,6 +10,7 @@ using FluentAvalonia.UI.Controls;
 using Humanizer;
 using Microsoft.Extensions.Logging;
 using Tkmm.Core;
+using Tkmm.Core.Services;
 using Tkmm.Dialogs;
 using Tkmm.Helpers;
 using Tkmm.Models;
@@ -260,6 +261,88 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
             TkLog.Instance.LogError(ex, Locale["MergeActions_ErrorOpeningFolder"]);
             await ErrorDialog.ShowAsync(ex);
         }
+    }
+
+    [RelayCommand]
+    public async Task OpenSaveEditorCsv()
+    {
+        await CanActionRun(showError: false);
+
+        try {
+            if (SaveEditorGameDataExporter.Shared.IsExportRunning) {
+                TkStatus.Set("Finishing save editor variable list...", "fa-solid fa-file-csv", StatusType.Working);
+                try {
+                    await SaveEditorGameDataExporter.Shared.WaitForPendingAsync();
+                }
+                finally {
+                    TkStatus.Reset();
+                }
+            }
+
+            var csvPath = SaveEditorGameDataExporter.GetCsvPath(TKMM.MergedOutputFolder);
+            if (!File.Exists(csvPath)) {
+                await MessageDialog.Show(
+                    "No mod save-variable CSV exists for the current merge yet. Merge a profile containing mods that add saved variables, then try again.",
+                    Locale[TkLocale.Menu_ToolsOpenSaveEditorCsv],
+                    MessageDialogButtons.Ok);
+                return;
+            }
+
+            RevealFileInExplorer(csvPath);
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogError(ex, "Could not open save editor CSV.");
+            await ErrorDialog.ShowAsync(ex);
+        }
+    }
+
+    [RelayCommand]
+    public async Task OpenMergeHistory()
+    {
+        await CanActionRun(showError: false);
+
+        try {
+            var outputHistory = MergeStateStore.GetOutputHistoryPath(TKMM.MergedOutputFolder);
+            var dataHistory = MergeStateStore.Shared.DataHistoryFilePath;
+            var targetPath = File.Exists(outputHistory)
+                ? outputHistory
+                : File.Exists(dataHistory)
+                    ? dataHistory
+                    : null;
+
+            if (targetPath is null) {
+                await MessageDialog.Show(
+                    "No merge history has been recorded yet. Run a Merge first and TKMM-CC will keep a history of every merged mod list.",
+                    Locale[TkLocale.Menu_ToolsOpenMergeHistory],
+                    MessageDialogButtons.Ok);
+                return;
+            }
+
+            RevealFileInExplorer(targetPath);
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogError(ex, "Could not open merge history.");
+            await ErrorDialog.ShowAsync(ex);
+        }
+    }
+
+    private static void RevealFileInExplorer(string filePath)
+    {
+        if (OperatingSystem.IsWindows()) {
+            Process.Start(new ProcessStartInfo {
+                FileName = "explorer.exe",
+                Arguments = $"/select,\"{filePath}\"",
+                UseShellExecute = true
+            });
+            return;
+        }
+
+        var folder = Path.GetDirectoryName(filePath) ?? TKMM.MergedOutputFolder;
+        Process.Start(new ProcessStartInfo {
+            FileName = folder,
+            UseShellExecute = true,
+            Verb = "open"
+        });
     }
 #endif
 }
