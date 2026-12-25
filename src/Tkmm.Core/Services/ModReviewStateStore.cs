@@ -9,18 +9,29 @@ using TkSharp.Core.Models;
 
 namespace Tkmm.Core.Services;
 
+public enum ModReviewStage
+{
+    Unplayed,
+    Started,
+    Played
+}
+
 public sealed record OptionDotStatus(
     Ulid OptionId,
     bool HasDot,
+    bool IsStarted,
     bool IsChecked,
     string TooltipText);
 
 public sealed record ModDotStatus(
     Ulid ModId,
     bool HasDot,
+    bool IsStartedOnly,
     bool IsActive,
     int UnplayedCheckedOptionCount,
+    int StartedCheckedOptionCount,
     bool IsRootUnplayed,
+    bool IsRootStarted,
     string TooltipText);
 
 public sealed class ReviewRunItemData
@@ -45,6 +56,8 @@ public sealed class ModReviewStateData
 {
     public Dictionary<string, string> PlayedModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PlayedOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> StartedModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> StartedOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public ActiveReviewRunData? ActiveReviewRun { get; set; }
@@ -203,6 +216,46 @@ public sealed partial class ModReviewStateStore
         }
     }
 
+    public bool IsModStarted(TkMod mod)
+    {
+        var key = mod.Id.ToString();
+        var ver = GetModVersionKey(mod);
+        lock (SyncLock) {
+            if (_data.PlayedModVersions.TryGetValue(key, out var playedVer)
+                && string.Equals(playedVer, ver, StringComparison.OrdinalIgnoreCase)) {
+                return false;
+            }
+
+            return _data.StartedModVersions.TryGetValue(key, out var saved)
+                && string.Equals(saved, ver, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public bool IsOptionStarted(TkMod mod, TkModOption option)
+    {
+        var key = option.Id.ToString();
+        var ver = GetOptionVersionKey(mod, option);
+        lock (SyncLock) {
+            if (_data.PlayedOptionVersions.TryGetValue(key, out var playedVer)
+                && string.Equals(playedVer, ver, StringComparison.OrdinalIgnoreCase)) {
+                return false;
+            }
+
+            return _data.StartedOptionVersions.TryGetValue(key, out var saved)
+                && string.Equals(saved, ver, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public ModReviewStage GetModStage(TkMod mod)
+        => IsModPlayed(mod)
+            ? ModReviewStage.Played
+            : IsModStarted(mod) ? ModReviewStage.Started : ModReviewStage.Unplayed;
+
+    public ModReviewStage GetOptionStage(TkMod mod, TkModOption option)
+        => IsOptionPlayed(mod, option)
+            ? ModReviewStage.Played
+            : IsOptionStarted(mod, option) ? ModReviewStage.Started : ModReviewStage.Unplayed;
+
     public void SetModPlayed(TkMod mod, bool played)
     {
         var key = mod.Id.ToString();
@@ -210,9 +263,11 @@ public sealed partial class ModReviewStateStore
         lock (SyncLock) {
             if (played) {
                 _data.PlayedModVersions[key] = ver;
+                _data.StartedModVersions.Remove(key);
             }
             else {
                 _data.PlayedModVersions.Remove(key);
+                _data.StartedModVersions.Remove(key);
             }
             SaveUnsafe();
         }
@@ -225,9 +280,43 @@ public sealed partial class ModReviewStateStore
         lock (SyncLock) {
             if (played) {
                 _data.PlayedOptionVersions[key] = ver;
+                _data.StartedOptionVersions.Remove(key);
             }
             else {
                 _data.PlayedOptionVersions.Remove(key);
+                _data.StartedOptionVersions.Remove(key);
+            }
+            SaveUnsafe();
+        }
+    }
+
+    public void SetModStarted(TkMod mod, bool started)
+    {
+        var key = mod.Id.ToString();
+        var ver = GetModVersionKey(mod);
+        lock (SyncLock) {
+            if (started) {
+                _data.StartedModVersions[key] = ver;
+                _data.PlayedModVersions.Remove(key);
+            }
+            else {
+                _data.StartedModVersions.Remove(key);
+            }
+            SaveUnsafe();
+        }
+    }
+
+    public void SetOptionStarted(TkMod mod, TkModOption option, bool started)
+    {
+        var key = option.Id.ToString();
+        var ver = GetOptionVersionKey(mod, option);
+        lock (SyncLock) {
+            if (started) {
+                _data.StartedOptionVersions[key] = ver;
+                _data.PlayedOptionVersions.Remove(key);
+            }
+            else {
+                _data.StartedOptionVersions.Remove(key);
             }
             SaveUnsafe();
         }
@@ -242,24 +331,63 @@ public sealed partial class ModReviewStateStore
         lock (SyncLock) {
             if (played) {
                 _data.PlayedModVersions[modKey] = modVer;
+                _data.StartedModVersions.Remove(modKey);
                 foreach (var opt in EnumerateSelectedOptions(profileMod)) {
-                    _data.PlayedOptionVersions[opt.Id.ToString()] = GetOptionVersionKey(mod, opt);
+                    var optKey = opt.Id.ToString();
+                    _data.PlayedOptionVersions[optKey] = GetOptionVersionKey(mod, opt);
+                    _data.StartedOptionVersions.Remove(optKey);
                 }
             }
             else {
                 _data.PlayedModVersions.Remove(modKey);
+                _data.StartedModVersions.Remove(modKey);
                 var selected = EnumerateSelectedOptions(profileMod).ToList();
                 if (selected.Count > 0) {
                     foreach (var opt in selected) {
-                        _data.PlayedOptionVersions.Remove(opt.Id.ToString());
+                        var optKey = opt.Id.ToString();
+                        _data.PlayedOptionVersions.Remove(optKey);
+                        _data.StartedOptionVersions.Remove(optKey);
                     }
                 }
                 else {
                     foreach (var group in mod.OptionGroups) {
                         foreach (var opt in group.Options) {
-                            _data.PlayedOptionVersions.Remove(opt.Id.ToString());
+                            var optKey = opt.Id.ToString();
+                            _data.PlayedOptionVersions.Remove(optKey);
+                            _data.StartedOptionVersions.Remove(optKey);
                         }
                     }
+                }
+            }
+
+            SaveUnsafe();
+        }
+    }
+
+    public void SetModAndCheckedOptionsStarted(TkProfileMod profileMod, bool started)
+    {
+        var mod = profileMod.Mod;
+        var modKey = mod.Id.ToString();
+        var modVer = GetModVersionKey(mod);
+
+        lock (SyncLock) {
+            var selected = EnumerateSelectedOptions(profileMod).ToList();
+            if (started) {
+                if (HasRootPayload(mod)) {
+                    _data.StartedModVersions[modKey] = modVer;
+                    _data.PlayedModVersions.Remove(modKey);
+                }
+
+                foreach (var opt in selected) {
+                    var optKey = opt.Id.ToString();
+                    _data.StartedOptionVersions[optKey] = GetOptionVersionKey(mod, opt);
+                    _data.PlayedOptionVersions.Remove(optKey);
+                }
+            }
+            else {
+                _data.StartedModVersions.Remove(modKey);
+                foreach (var opt in selected) {
+                    _data.StartedOptionVersions.Remove(opt.Id.ToString());
                 }
             }
 
@@ -384,66 +512,114 @@ public sealed partial class ModReviewStateStore
     public OptionDotStatus GetOptionDotStatus(TkProfileMod? profileMod, TkModOption option)
     {
         if (profileMod is null) {
-            return new OptionDotStatus(option.Id, HasDot: false, IsChecked: false, string.Empty);
+            return new OptionDotStatus(option.Id, HasDot: false, IsStarted: false, IsChecked: false, string.Empty);
         }
 
         bool isChecked = IsOptionSelected(profileMod, option);
-        if (IsOptionPlayed(profileMod.Mod, option)) {
-            return new OptionDotStatus(option.Id, HasDot: false, IsChecked: isChecked, string.Empty);
+        var stage = GetOptionStage(profileMod.Mod, option);
+        if (stage == ModReviewStage.Played) {
+            return new OptionDotStatus(option.Id, HasDot: false, IsStarted: false, IsChecked: isChecked, string.Empty);
         }
 
+        bool isStarted = stage == ModReviewStage.Started;
         var ver = GetOptionVersionDisplay(profileMod.Mod, option);
         var notes = ModReleaseNotesService.ExtractNewInThisVersion(option.Description);
         var offSuffix = isChecked ? string.Empty : " (off)";
 
-        string tooltip = !string.IsNullOrWhiteSpace(notes)
-            ? $"New in {ver}{offSuffix}:\n{notes}\nClick dot to mark seen"
-            : $"Unplayed ({ver}{offSuffix})\nClick dot to mark seen";
+        string tooltip;
+        if (isStarted) {
+            tooltip = !string.IsNullOrWhiteSpace(notes)
+                ? $"Started ({ver}{offSuffix}):\n{notes}\nClick dot to mark seen"
+                : $"Started ({ver}{offSuffix})\nClick dot to mark seen";
+        }
+        else {
+            tooltip = !string.IsNullOrWhiteSpace(notes)
+                ? $"New in {ver}{offSuffix}:\n{notes}\nClick dot to mark seen"
+                : $"Unplayed ({ver}{offSuffix})\nClick dot to mark seen";
+        }
 
-        return new OptionDotStatus(option.Id, HasDot: true, IsChecked: isChecked, tooltip);
+        return new OptionDotStatus(option.Id, HasDot: true, IsStarted: isStarted, IsChecked: isChecked, tooltip);
     }
 
     public ModDotStatus GetModDotStatus(TkProfileMod profileMod)
     {
         var mod = profileMod.Mod;
-        var unplayedChecked = GetUnplayedCheckedOptions(profileMod);
-        bool rootUnplayed = HasRootPayload(mod) && !IsModPlayed(mod);
-        bool hasDot = unplayedChecked.Count > 0 || rootUnplayed;
+        var notPlayedChecked = GetUnplayedCheckedOptions(profileMod);
+        int pureUnplayedCount = 0;
+        int startedCount = 0;
+        foreach (var opt in notPlayedChecked) {
+            if (IsOptionStarted(mod, opt)) {
+                startedCount++;
+            }
+            else {
+                pureUnplayedCount++;
+            }
+        }
+
+        bool hasRoot = HasRootPayload(mod);
+        var rootStage = hasRoot ? GetModStage(mod) : ModReviewStage.Played;
+        bool rootUnplayed = hasRoot && rootStage == ModReviewStage.Unplayed;
+        bool rootStarted = hasRoot && rootStage == ModReviewStage.Started;
+        bool hasDot = notPlayedChecked.Count > 0 || rootUnplayed || rootStarted;
 
         if (!hasDot) {
-            return new ModDotStatus(mod.Id, HasDot: false, IsActive: profileMod.IsEnabled, 0, false, string.Empty);
+            return new ModDotStatus(
+                mod.Id,
+                HasDot: false,
+                IsStartedOnly: false,
+                IsActive: profileMod.IsEnabled,
+                UnplayedCheckedOptionCount: 0,
+                StartedCheckedOptionCount: 0,
+                IsRootUnplayed: false,
+                IsRootStarted: false,
+                TooltipText: string.Empty);
         }
+
+        bool isStartedOnly = pureUnplayedCount == 0 && !rootUnplayed && (startedCount > 0 || rootStarted);
 
         var sb = new StringBuilder();
         var ver = GetModVersionDisplay(mod);
         var modNotes = ModReleaseNotesService.ExtractNewInThisVersion(mod.Description);
 
-        if (unplayedChecked.Count > 0) {
-            sb.Append("New in ").Append(mod.Name).Append(':');
+        if (notPlayedChecked.Count > 0) {
+            sb.Append(isStartedOnly ? "Started in " : "New in ").Append(mod.Name).Append(':');
             int shown = 0;
-            foreach (var opt in unplayedChecked) {
+            foreach (var opt in notPlayedChecked) {
                 if (shown >= 6) {
-                    sb.Append('\n').Append($"• +{unplayedChecked.Count - shown} more");
+                    sb.Append('\n').Append($"• +{notPlayedChecked.Count - shown} more");
                     break;
                 }
                 shown++;
                 var label = CleanOptionDisplayName(opt.Name);
+                var optStarted = IsOptionStarted(mod, opt);
                 var optNotes = SummarizeFirstLine(ModReleaseNotesService.ExtractNewInThisVersion(opt.Description));
                 sb.Append('\n').Append("• ").Append(label);
+                if (optStarted && !isStartedOnly) {
+                    sb.Append(" (started)");
+                }
                 if (!string.IsNullOrEmpty(optNotes)) {
                     sb.Append(": ").Append(optNotes);
                 }
             }
 
-            if (rootUnplayed && !string.IsNullOrWhiteSpace(modNotes) && HasRootPayload(mod) && mod.OptionGroups.Count > 0) {
+            if ((rootUnplayed || rootStarted) && !string.IsNullOrWhiteSpace(modNotes) && hasRoot && mod.OptionGroups.Count > 0) {
                 var rootFirst = SummarizeFirstLine(modNotes);
                 if (!string.IsNullOrEmpty(rootFirst)) {
-                    sb.Append('\n').Append("• Base (").Append(ver).Append("): ").Append(rootFirst);
+                    var rootTag = rootStarted && !isStartedOnly ? " (started)" : string.Empty;
+                    sb.Append('\n').Append("• Base (").Append(ver).Append(')').Append(rootTag).Append(": ").Append(rootFirst);
                 }
             }
         }
         else {
-            if (!string.IsNullOrWhiteSpace(modNotes)) {
+            if (isStartedOnly) {
+                if (!string.IsNullOrWhiteSpace(modNotes)) {
+                    sb.Append("Started (").Append(ver).Append("):\n").Append(modNotes);
+                }
+                else {
+                    sb.Append("Started (").Append(ver).Append(')');
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(modNotes)) {
                 sb.Append("New in ").Append(ver).Append(":\n").Append(modNotes);
             }
             else {
@@ -456,23 +632,63 @@ public sealed partial class ModReviewStateStore
         }
 
         sb.Append("\nClick dot to mark seen");
-        return new ModDotStatus(mod.Id, HasDot: true, IsActive: profileMod.IsEnabled, unplayedChecked.Count, rootUnplayed, sb.ToString());
+        return new ModDotStatus(
+            mod.Id,
+            HasDot: true,
+            IsStartedOnly: isStartedOnly,
+            IsActive: profileMod.IsEnabled,
+            UnplayedCheckedOptionCount: pureUnplayedCount,
+            StartedCheckedOptionCount: startedCount,
+            IsRootUnplayed: rootUnplayed,
+            IsRootStarted: rootStarted,
+            TooltipText: sb.ToString());
     }
 
     public bool IsModUnplayedForPinwick(TkProfileMod profileMod)
         => GetModDotStatus(profileMod).HasDot;
 
-    public bool CanMarkModNew(TkProfileMod profileMod)
+    public bool CanMarkModStarted(TkProfileMod profileMod)
     {
-        if (GetModDotStatus(profileMod).HasDot) {
+        var mod = profileMod.Mod;
+        var selected = EnumerateSelectedOptions(profileMod).ToList();
+        bool hasRoot = HasRootPayload(mod);
+        if (!hasRoot && selected.Count == 0) {
             return false;
         }
 
-        return HasRootPayload(profileMod.Mod) || EnumerateSelectedOptions(profileMod).Any();
+        if (hasRoot && !IsModStarted(mod)) {
+            return true;
+        }
+
+        foreach (var opt in selected) {
+            if (!IsOptionStarted(mod, opt)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    public bool CanMarkModNew(TkProfileMod profileMod)
+    {
+        var mod = profileMod.Mod;
+        var selected = EnumerateSelectedOptions(profileMod).ToList();
+        if (HasRootPayload(mod) && GetModStage(mod) != ModReviewStage.Unplayed) {
+            return true;
+        }
+
+        foreach (var opt in selected) {
+            if (GetOptionStage(mod, opt) != ModReviewStage.Unplayed) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public bool HasAnyModReviewMenuItem(TkProfileMod profileMod)
         => GetModDotStatus(profileMod).HasDot
+           || CanMarkModStarted(profileMod)
            || CanMarkModNew(profileMod)
            || HasAnyProvenWarning(profileMod);
 
@@ -725,6 +941,24 @@ public sealed partial class ModReviewTracker : ObservableObject
     public void SetModAndCheckedOptionsPlayed(TkProfileMod profileMod, bool played)
     {
         ModReviewStateStore.Shared.SetModAndCheckedOptionsPlayed(profileMod, played);
+        NotifyChanged();
+    }
+
+    public void SetModStarted(TkMod mod, bool started)
+    {
+        ModReviewStateStore.Shared.SetModStarted(mod, started);
+        NotifyChanged();
+    }
+
+    public void SetOptionStarted(TkMod mod, TkModOption option, bool started)
+    {
+        ModReviewStateStore.Shared.SetOptionStarted(mod, option, started);
+        NotifyChanged();
+    }
+
+    public void SetModAndCheckedOptionsStarted(TkProfileMod profileMod, bool started)
+    {
+        ModReviewStateStore.Shared.SetModAndCheckedOptionsStarted(profileMod, started);
         NotifyChanged();
     }
 

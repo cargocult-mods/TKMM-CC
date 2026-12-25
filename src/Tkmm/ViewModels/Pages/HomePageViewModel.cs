@@ -60,6 +60,9 @@ public partial class HomePageViewModel : ObservableObject
     private int _reviewNewCount;
 
     [ObservableProperty]
+    private int _reviewStartedCount;
+
+    [ObservableProperty]
     private int _reviewCarriedCount;
 
     [ObservableProperty]
@@ -69,10 +72,16 @@ public partial class HomePageViewModel : ObservableObject
     private bool _hasReviewNew;
 
     [ObservableProperty]
+    private bool _hasReviewStarted;
+
+    [ObservableProperty]
     private bool _hasReviewCarried;
 
     [ObservableProperty]
     private bool _hasPendingReviewItems;
+
+    [ObservableProperty]
+    private bool _hasUnplayedReviewItems;
 
     [ObservableProperty]
     private bool _allReviewItemsPlayed;
@@ -90,10 +99,12 @@ public partial class HomePageViewModel : ObservableObject
     private string _reviewedHeader = "Reviewed this run (0)";
 
     public string ReviewNewPillText => $"{ReviewNewCount} new";
+    public string ReviewStartedPillText => $"{ReviewStartedCount} started";
     public string ReviewCarriedPillText => $"{ReviewCarriedCount} carried";
     public string ReviewPendingPillText => $"{ReviewPendingCount} left";
 
     partial void OnReviewNewCountChanged(int value) => OnPropertyChanged(nameof(ReviewNewPillText));
+    partial void OnReviewStartedCountChanged(int value) => OnPropertyChanged(nameof(ReviewStartedPillText));
     partial void OnReviewCarriedCountChanged(int value) => OnPropertyChanged(nameof(ReviewCarriedPillText));
     partial void OnReviewPendingCountChanged(int value) => OnPropertyChanged(nameof(ReviewPendingPillText));
 
@@ -376,20 +387,37 @@ public partial class HomePageViewModel : ObservableObject
             return;
         }
 
-        var unplayedChecked = ModReviewStateStore.Shared.GetUnplayedCheckedOptions(target);
-        if (unplayedChecked.Count >= 2) {
-            var lines = unplayedChecked
-                .Take(8)
-                .Select(static o => $"• {ModReviewStateStore.CleanOptionDisplayName(o.Name)}")
-                .ToList();
-            if (unplayedChecked.Count > 8) {
-                lines.Add($"• +{unplayedChecked.Count - 8} more");
+        var notPlayedChecked = ModReviewStateStore.Shared.GetUnplayedCheckedOptions(target);
+        int startedCheckedCount = notPlayedChecked.Count(o => ModReviewStateStore.Shared.IsOptionStarted(target.Mod, o));
+        bool rootStarted = ModReviewStateStore.HasRootPayload(target.Mod) && ModReviewStateStore.Shared.IsModStarted(target.Mod);
+
+        if (notPlayedChecked.Count >= 2 || startedCheckedCount > 0 || rootStarted) {
+            string body;
+            if (notPlayedChecked.Count > 0) {
+                var lines = notPlayedChecked
+                    .Take(8)
+                    .Select(o => {
+                        var label = ModReviewStateStore.CleanOptionDisplayName(o.Name);
+                        return ModReviewStateStore.Shared.IsOptionStarted(target.Mod, o)
+                            ? $"• {label} (started)"
+                            : $"• {label}";
+                    })
+                    .ToList();
+                if (notPlayedChecked.Count > 8) {
+                    lines.Add($"• +{notPlayedChecked.Count - 8} more");
+                }
+
+                string itemWord = notPlayedChecked.Count == 1 ? "option" : "options";
+                body = $"Mark {notPlayedChecked.Count} open {itemWord} as seen?\n\n{string.Join("\n", lines)}";
+            }
+            else {
+                body = $"Mark \"{target.Mod.Name}\" (started) as seen?";
             }
 
             ContentDialog dialog = new() {
                 Title = target.Mod.Name,
                 Content = new TextBlock {
-                    Text = $"Mark {unplayedChecked.Count} unplayed options as seen?\n\n{string.Join("\n", lines)}",
+                    Text = body,
                     TextWrapping = TextWrapping.WrapWithOverflow,
                     MaxWidth = 420
                 },
@@ -483,6 +511,14 @@ public partial class HomePageViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private static void MarkModStarted(TkProfileMod? target)
+    {
+        if (target is not null) {
+            ReviewTracker.SetModAndCheckedOptionsStarted(target, started: true);
+        }
+    }
+
+    [RelayCommand]
     private static void MarkModNew(TkProfileMod? target)
     {
         if (target is not null) {
@@ -503,6 +539,14 @@ public partial class HomePageViewModel : ObservableObject
     {
         if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
             ReviewTracker.SetOptionPlayed(selected.Mod, target, played: true);
+        }
+    }
+
+    [RelayCommand]
+    private static void MarkOptionStarted(TkModOption? target)
+    {
+        if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
+            ReviewTracker.SetOptionStarted(selected.Mod, target, started: true);
         }
     }
 
@@ -564,6 +608,7 @@ public partial class HomePageViewModel : ObservableObject
                     }
                 }
 
+                bool isStarted;
                 bool isPlayed;
                 bool hasWarning;
                 bool isWarningProven;
@@ -574,6 +619,7 @@ public partial class HomePageViewModel : ObservableObject
 
                 if (opt is not null) {
                     isPlayed = ModReviewStateStore.Shared.IsOptionPlayed(mod, opt);
+                    isStarted = !isPlayed && ModReviewStateStore.Shared.IsOptionStarted(mod, opt);
                     var warnings = ModWarningService.ExtractWarnings(opt.Description);
                     hasWarning = warnings.Count > 0;
                     isWarningProven = hasWarning && ModReviewStateStore.Shared.IsOptionWarningProven(mod, opt);
@@ -585,6 +631,7 @@ public partial class HomePageViewModel : ObservableObject
                 }
                 else {
                     isPlayed = ModReviewStateStore.Shared.IsModPlayed(mod);
+                    isStarted = !isPlayed && ModReviewStateStore.Shared.IsModStarted(mod);
                     var warnings = ModWarningService.ExtractWarnings(mod.Description);
                     hasWarning = warnings.Count > 0;
                     isWarningProven = hasWarning && ModReviewStateStore.Shared.IsModWarningProven(mod);
@@ -606,11 +653,13 @@ public partial class HomePageViewModel : ObservableObject
                     isNewThisRun: entry.IsNewThisRun,
                     checkSummary: checkSummary,
                     checkTooltip: checkTooltip,
+                    isStarted: isStarted,
                     isPlayed: isPlayed,
                     hasWarning: hasWarning,
                     isWarningProven: isWarningProven,
                     warningTooltip: warningTooltip,
                     note: note,
+                    onStartedChanged: HandleReviewItemStartedChanged,
                     onPlayedChanged: HandleReviewItemPlayedChanged,
                     onWarningProvenChanged: HandleReviewItemWarningChanged);
 
@@ -626,7 +675,8 @@ public partial class HomePageViewModel : ObservableObject
             }
         }
 
-        // Order pending items: New first, then Carried (preserving merge order within each group).
+        // Order pending items: New first, then Carried (preserving merge order within each group
+        // so clicking Started highlights the row in place without jumping under the cursor).
         var orderedPending = nextPending
             .OrderByDescending(static x => x.IsNewThisRun)
             .ToList();
@@ -636,11 +686,14 @@ public partial class HomePageViewModel : ObservableObject
         ReplaceCollection(ReviewedItems, nextReviewed);
 
         ReviewNewCount = orderedPending.Count(static x => x.IsNewThisRun);
+        ReviewStartedCount = orderedPending.Count(static x => x.IsStarted);
         ReviewCarriedCount = orderedPending.Count(static x => !x.IsNewThisRun);
         ReviewPendingCount = orderedPending.Count;
         HasReviewNew = ReviewNewCount > 0;
+        HasReviewStarted = ReviewStartedCount > 0;
         HasReviewCarried = ReviewCarriedCount > 0;
         HasPendingReviewItems = orderedPending.Count > 0;
+        HasUnplayedReviewItems = orderedPending.Any(static x => !x.IsStarted);
         AllReviewItemsPlayed = orderedPending.Count == 0;
 
         HasNotYetSignedOff = nextNotSignedOff.Count > 0;
@@ -681,6 +734,16 @@ public partial class HomePageViewModel : ObservableObject
         }
     }
 
+    private void HandleReviewItemStartedChanged(ReviewItemViewModel item, bool started)
+    {
+        if (item.Option is not null) {
+            ReviewTracker.SetOptionStarted(item.ProfileMod.Mod, item.Option, started);
+        }
+        else {
+            ReviewTracker.SetModStarted(item.ProfileMod.Mod, started);
+        }
+    }
+
     private void HandleReviewItemPlayedChanged(ReviewItemViewModel item, bool played)
     {
         if (item.Option is not null) {
@@ -718,16 +781,22 @@ public partial class HomePageViewModel : ObservableObject
     [RelayCommand]
     private async Task MarkAllReviewPlayed()
     {
-        var pending = PendingReviewItems.ToList();
-        if (pending.Count == 0) {
+        var unplayed = PendingReviewItems.Where(static x => !x.IsStarted).ToList();
+        if (unplayed.Count == 0) {
             return;
         }
 
-        if (pending.Count >= 2) {
+        int startedCount = PendingReviewItems.Count - unplayed.Count;
+        if (unplayed.Count >= 2 || startedCount > 0) {
+            string itemWord = unplayed.Count == 1 ? "item" : "items";
+            string startedNote = startedCount > 0
+                ? $"\n\n{startedCount} started {(startedCount == 1 ? "item" : "items")} will stay open."
+                : string.Empty;
+
             ContentDialog dialog = new() {
-                Title = "Mark all as played?",
+                Title = "Mark all unplayed as played?",
                 Content = new TextBlock {
-                    Text = $"Mark {pending.Count} unplayed items from this run as played?\n\nCrash warnings stay separate and are not signed off.",
+                    Text = $"Mark {unplayed.Count} unplayed {itemWord} from this run as played?{startedNote}\n\nCrash warnings stay separate and are not signed off.",
                     TextWrapping = TextWrapping.WrapWithOverflow,
                     MaxWidth = 420
                 },
@@ -741,7 +810,7 @@ public partial class HomePageViewModel : ObservableObject
             }
         }
 
-        foreach (var item in pending) {
+        foreach (var item in unplayed) {
             if (item.Option is not null) {
                 ModReviewStateStore.Shared.SetOptionPlayed(item.ProfileMod.Mod, item.Option, played: true);
             }
