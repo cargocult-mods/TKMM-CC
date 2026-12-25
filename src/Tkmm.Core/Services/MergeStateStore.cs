@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -205,6 +206,12 @@ public sealed record StackDirtyState(
         SettingsChanged: false);
 }
 
+public sealed record MergeRunDiffSummary(
+    DateTime MergedAtUtc,
+    bool HadPreviousMerge,
+    HashSet<string> NewOrChangedModIds,
+    HashSet<string> NewOrChangedOptionIds);
+
 public sealed class OutputMergeSnapshot
 {
     public DateTime MergedAtUtc { get; set; }
@@ -393,7 +400,7 @@ public sealed partial class MergeStateStore
         }
     }
 
-    public void RecordMerge(TkProfile profile, string? mergeOutputFolder = null, string? effectiveSettingsOverride = null)
+    public MergeRunDiffSummary RecordMerge(TkProfile profile, string? mergeOutputFolder = null, string? effectiveSettingsOverride = null)
     {
         var outputPath = mergeOutputFolder ?? TKMM.MergedOutputFolder;
         var outputKey = NormalizeOutputKey(outputPath);
@@ -405,6 +412,9 @@ public sealed partial class MergeStateStore
         var outputFiles = CaptureMergedOutputFiles(outputPath);
         var nowUtc = DateTime.UtcNow;
         var nowLocal = DateTimeOffset.Now;
+        var newOrChangedModIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var newOrChangedOptionIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        bool hadPreviousMerge = false;
 
         MergeHistoryEntry? historyEntry = null;
 
@@ -480,6 +490,55 @@ public sealed partial class MergeStateStore
             var previousHistory = TryReadLastHistoryEntry(outputHistoryPath, outputKey)
                 ?? TryReadLastHistoryEntry(DataHistoryFilePath, outputKey);
 
+            // Compute exact per-mod and per-option "New vs Carried" sets against the prior merge.
+            if (previousOutputSnapshot is not null && !previousOutputSnapshot.IsSeededBaseline) {
+                hadPreviousMerge = true;
+                foreach (var (modKey, curMod) in mergedMods) {
+                    if (!previousOutputSnapshot.MergedMods.TryGetValue(modKey, out var prevMod)
+                        || !string.Equals(prevMod.Version, curMod.Version, StringComparison.OrdinalIgnoreCase)
+                        || !string.Equals(prevMod.ContentSignature, curMod.ContentSignature, StringComparison.Ordinal)) {
+                        newOrChangedModIds.Add(modKey);
+                    }
+                }
+
+                foreach (var (optKey, curOpt) in mergedOptions) {
+                    if (!previousOutputSnapshot.MergedOptions.TryGetValue(optKey, out var prevOpt)
+                        || !string.Equals(prevOpt.Name, curOpt.Name, StringComparison.Ordinal)
+                        || !string.Equals(prevOpt.ContentSignature, curOpt.ContentSignature, StringComparison.Ordinal)) {
+                        newOrChangedOptionIds.Add(optKey);
+                    }
+                }
+            }
+            else if (previousHistory is not null) {
+                hadPreviousMerge = true;
+                var prevHistMods = previousHistory.Mods.ToDictionary(static m => m.Id, StringComparer.OrdinalIgnoreCase);
+                var prevHistOpts = previousHistory.Mods
+                    .SelectMany(static m => m.EnabledOptions)
+                    .ToDictionary(static o => o.Id, StringComparer.OrdinalIgnoreCase);
+
+                foreach (var curMod in historyMods) {
+                    if (!prevHistMods.TryGetValue(curMod.Id, out var pm)
+                        || !string.Equals(pm.Version, curMod.Version, StringComparison.OrdinalIgnoreCase)) {
+                        newOrChangedModIds.Add(curMod.Id);
+                    }
+
+                    foreach (var curOpt in curMod.EnabledOptions) {
+                        if (!prevHistOpts.TryGetValue(curOpt.Id, out var po)
+                            || !string.Equals(po.Name, curOpt.Name, StringComparison.Ordinal)) {
+                            newOrChangedOptionIds.Add(curOpt.Id);
+                        }
+                    }
+                }
+            }
+            else {
+                foreach (var modKey in mergedMods.Keys) {
+                    newOrChangedModIds.Add(modKey);
+                }
+                foreach (var optKey in mergedOptions.Keys) {
+                    newOrChangedOptionIds.Add(optKey);
+                }
+            }
+
             var diff = BuildHistoryDiff(previousHistory, previousOutputSnapshot, historyMods, effectiveSettings);
 
             historyEntry = new MergeHistoryEntry {
@@ -526,6 +585,8 @@ public sealed partial class MergeStateStore
                 "[MergeHistory] Merged profile '{Profile}' ({Count} enabled mods) -> '{Output}': {Mods}",
                 historyEntry.ProfileName, historyEntry.EnabledModCount, outputPath, modListSummary);
         }
+
+        return new MergeRunDiffSummary(nowUtc, hadPreviousMerge, newOrChangedModIds, newOrChangedOptionIds);
     }
 
     public string ComputeCurrentRecipeSignature(
@@ -1797,12 +1858,26 @@ public sealed partial class PendingMergeTracker : ObservableObject
         MergeOutputInvalidated?.Invoke();
     }
 
-    public void Refresh(TkProfile? profile = null, string? mergeOutputFolder = null, bool fromMergeSuccess = false)
+    public void Refresh(TkProfile? profile = null, string? mergeOutputFolder = null, bool fromMergeSuccess = false, string? trigger = null)
     {
         var activeProfile = profile ?? TKMM.ModManager.CurrentProfile;
+        var t0 = Stopwatch.GetTimestamp();
         var (nextMods, nextOptions) = MergeStateStore.Shared.ComputeAllPending(activeProfile, mergeOutputFolder);
+        var t1 = Stopwatch.GetTimestamp();
         var nextDirty = MergeStateStore.Shared.ComputeStackDirtyState(activeProfile, mergeOutputFolder);
+        var t2 = Stopwatch.GetTimestamp();
         var nextRecipe = MergeStateStore.Shared.ComputeCurrentRecipeSignature(activeProfile);
+        var t3 = Stopwatch.GetTimestamp();
+
+        var totalMs = Stopwatch.GetElapsedTime(t0, t3).TotalMilliseconds;
+        if (fromMergeSuccess || totalMs >= 50) {
+            var pendingMs = Stopwatch.GetElapsedTime(t0, t1).TotalMilliseconds;
+            var dirtyMs = Stopwatch.GetElapsedTime(t1, t2).TotalMilliseconds;
+            var recipeMs = Stopwatch.GetElapsedTime(t2, t3).TotalMilliseconds;
+            TkLog.Instance.LogInformation(
+                "[Perf] PendingMergeTracker.Refresh(trigger={Trigger}, fromMerge={FromMerge}): total={TotalMs:F0}ms (pending={PendingMs:F0}ms, dirty={DirtyMs:F0}ms, recipe={RecipeMs:F0}ms)",
+                trigger ?? "unknown", fromMergeSuccess, totalMs, pendingMs, dirtyMs, recipeMs);
+        }
 
         bool recipeChanged;
         lock (_lock) {

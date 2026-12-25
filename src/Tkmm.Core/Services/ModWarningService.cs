@@ -43,6 +43,9 @@ public static partial class ModWarningService
     [GeneratedRegex(@"<!--\s*(?:warning|caution|risk)\s*:\s*(.+?)\s*-->", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex HtmlCommentWarningRegex();
 
+    [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline)]
+    private static partial Regex AnyHtmlCommentRegex();
+
     [GeneratedRegex(@"^\s*>\s?(.*)$")]
     private static partial Regex BlockquoteLineRegex();
 
@@ -130,7 +133,7 @@ public static partial class ModWarningService
             return null;
         }
 
-        var normalized = HtmlCommentWarningRegex().Replace(
+        var normalized = AnyHtmlCommentRegex().Replace(
             description.Replace("\r\n", "\n").Replace('\r', '\n'),
             string.Empty);
 

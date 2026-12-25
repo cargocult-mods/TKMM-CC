@@ -262,6 +262,39 @@ public sealed partial class Config : ConfigModule<Config>
         Group = "ConfigSection_Merging")]
     private bool _enablePinwickDebug;
 
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_EnablePostMergeReviewScreen",
+        Description = "Config_EnablePostMergeReviewScreenDescription",
+        Group = "ConfigSection_Playtesting")]
+    private bool _enablePostMergeReviewScreen;
+
+#if !SWITCH
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_ModNotesFolder",
+        Description = "Config_ModNotesFolderDescription",
+        Group = "ConfigSection_Playtesting")]
+    [property: BrowserConfig(
+        BrowserMode = BrowserMode.OpenFolder,
+        InstanceBrowserKey = "mod-notes-folder",
+        Title = "Config_SelectModNotesFolder")]
+    private string? _modNotesFolder;
+
+    [ObservableProperty]
+    [property: Config(
+        Header = "Config_ModNotesOpenCommand",
+        Description = "Config_ModNotesOpenCommandDescription",
+        Group = "ConfigSection_Playtesting")]
+    private string _modNotesOpenCommand = string.Empty;
+#else
+    [JsonIgnore]
+    public string? ModNotesFolder => null;
+
+    [JsonIgnore]
+    public string ModNotesOpenCommand => string.Empty;
+#endif
+
 #if !SWITCH
     [ObservableProperty]
     [property: Config(

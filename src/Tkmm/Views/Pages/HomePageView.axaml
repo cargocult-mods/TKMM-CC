@@ -17,6 +17,12 @@
              x:DataType="pages:HomePageViewModel"
              mc:Ignorable="d">
     <UserControl.Styles>
+        <Style Selector="Border.review-pill-new">
+            <Setter Property="Background" Value="#0284c7" />
+        </Style>
+        <Style Selector="Border.review-pill-carried">
+            <Setter Property="Background" Value="#52525b" />
+        </Style>
         <Style Selector="avaMark|MarkdownViewer Image.image">
             <Setter Property="StretchDirection" Value="DownOnly" />
             <Setter Property="MaxWidth" Value="{Binding $parent[avaMark:MarkdownViewer].Bounds.Width}" />
@@ -131,7 +137,7 @@
 
         <Grid Name="ModDisplayPage"
               Margin="25"
-              IsVisible="{Binding ModManager.CurrentProfile.Mods.Count}"
+              IsVisible="{Binding ShowModDisplayPage}"
               RowDefinitions="*,Auto">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="{Binding LeftPanel, Source={x:Static pages:HomePageViewModel.Layout}}" MinWidth="160" />
@@ -332,6 +338,14 @@
                                                                         </MenuItem.IsVisible>
                                                                         <MenuItem.Icon>
                                                                             <pi:Icon Value="fa-solid fa-triangle-exclamation" />
+                                                                        </MenuItem.Icon>
+                                                                    </MenuItem>
+                                                                    <Separator />
+                                                                    <MenuItem Header="Test note..."
+                                                                              Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).OpenOrLinkOptionNoteCommand}"
+                                                                              CommandParameter="{Binding}">
+                                                                        <MenuItem.Icon>
+                                                                            <pi:Icon Value="fa-regular fa-note-sticky" />
                                                                         </MenuItem.Icon>
                                                                     </MenuItem>
                                                                 </MenuFlyout>
@@ -637,6 +651,13 @@
                                                 <pi:Icon Value="fa-solid fa-triangle-exclamation" />
                                             </MenuItem.Icon>
                                         </MenuItem>
+                                        <MenuItem Header="Test note..."
+                                                  Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).OpenOrLinkModNoteCommand}"
+                                                  CommandParameter="{Binding}">
+                                            <MenuItem.Icon>
+                                                <pi:Icon Value="fa-regular fa-note-sticky" />
+                                            </MenuItem.Icon>
+                                        </MenuItem>
                                         <Separator>
                                             <Separator.IsVisible>
                                                 <MultiBinding Converter="{x:Static converters:ModDotBadgeConverter.ModHasAnyReviewMenuItem}">
@@ -918,6 +939,15 @@
                         <pi:Icon Value="fa-solid fa-arrows-rotate" />
                     </Button>
                     <Button Margin="2.5"
+                            Command="{Binding OpenReviewScreenCommand}"
+                            IsVisible="{Binding ShowReviewToolbarButton}"
+                            ToolTip.Tip="Open Playtest Review for your latest merge">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <pi:Icon Value="fa-solid fa-clipboard-check" />
+                            <TextBlock Text="{Binding ReviewToolbarButtonText}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Margin="2.5"
                             Command="{Binding ApplyCommand}"
                             ToolTip.Tip="{Binding StateGeneration, Source={x:Static pages:HomePageViewModel.MergeTracker}, Converter={x:Static converters:DirtyFieldConverter.ApplyButtonTooltip}}"
                             Classes.accent="{Binding !IsStackDirty, Source={x:Static pages:HomePageViewModel.MergeTracker}}"
@@ -951,6 +981,278 @@
                     </Button>
                 </WrapPanel>
             </Grid>
+        </Grid>
+
+        <Grid Name="ReviewScreenPage"
+              Margin="25"
+              IsVisible="{Binding IsReviewScreenVisible}"
+              RowDefinitions="Auto,*">
+            <Grid.DataTemplates>
+                <DataTemplate DataType="{x:Type pages:ReviewItemViewModel}">
+                    <Border Margin="0,0,0,6"
+                            Padding="12,9"
+                            CornerRadius="6"
+                            BorderThickness="1"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                        <Grid ColumnDefinitions="74,225,*,104,84,110">
+                            <!-- Status pill -->
+                            <Border Grid.Column="0"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Center"
+                                    Padding="8,2"
+                                    CornerRadius="10"
+                                    Classes.review-pill-new="{Binding IsNewThisRun}"
+                                    Classes.review-pill-carried="{Binding !IsNewThisRun}">
+                                <TextBlock FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#ffffff"
+                                           Text="{Binding StatusLabel}" />
+                            </Border>
+
+                            <!-- Module + optional parent pack -->
+                            <StackPanel Grid.Column="1"
+                                        Margin="6,0,10,0"
+                                        VerticalAlignment="Center"
+                                        Spacing="1">
+                                <TextBlock FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Text="{Binding TitleWithVersion}"
+                                           TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding TitleWithVersion}" />
+                                <TextBlock FontSize="11"
+                                           Opacity="0.65"
+                                           IsVisible="{Binding ShowParentModName}"
+                                           Text="{Binding ParentModName}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+
+                            <!-- Short check / what's new summary -->
+                            <TextBlock Grid.Column="2"
+                                       Margin="0,0,10,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="12.5"
+                                       Opacity="0.88"
+                                       Text="{Binding CheckSummary}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding CheckTooltip}" />
+
+                            <!-- Generic test note open / link buttons -->
+                            <StackPanel Grid.Column="3"
+                                        Orientation="Horizontal"
+                                        Spacing="4"
+                                        HorizontalAlignment="Left"
+                                        VerticalAlignment="Center">
+                                <Button Padding="8,3"
+                                        FontSize="11.5"
+                                        IsVisible="{Binding HasNote}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).OpenReviewItemNoteCommand}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip.Tip="{Binding NoteTooltip}">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <pi:Icon FontSize="11" Value="fa-regular fa-note-sticky" />
+                                        <TextBlock Text="Open" />
+                                    </StackPanel>
+                                </Button>
+                                <Button Classes="sig-icon-btn"
+                                        Width="24"
+                                        Height="24"
+                                        IsVisible="{Binding HasNote}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).LinkReviewItemNoteCommand}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip.Tip="Change or unlink test note">
+                                    <pi:Icon FontSize="11" Opacity="0.7" Value="fa-solid fa-link" />
+                                </Button>
+                                <Button Padding="8,3"
+                                        FontSize="11.5"
+                                        IsVisible="{Binding NoNote}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).LinkReviewItemNoteCommand}"
+                                        CommandParameter="{Binding}"
+                                        ToolTip.Tip="Link or create a test note">
+                                    <StackPanel Orientation="Horizontal" Spacing="5">
+                                        <pi:Icon FontSize="11" Opacity="0.8" Value="fa-solid fa-link" />
+                                        <TextBlock Text="Link" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <!-- Played tick -->
+                            <CheckBox Grid.Column="4"
+                                      VerticalAlignment="Center"
+                                      HorizontalAlignment="Left"
+                                      IsChecked="{Binding IsPlayed, Mode=TwoWay}"
+                                      Content="Played"
+                                      FontSize="12" />
+
+                            <!-- Independent crash-risk warning Works tick -->
+                            <StackPanel Grid.Column="5"
+                                        Orientation="Horizontal"
+                                        Spacing="5"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Left"
+                                        IsVisible="{Binding HasWarning}"
+                                        ToolTip.Tip="{Binding WarningTooltip}">
+                                <Viewbox Width="13" Height="13" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="M 8,1.8 L 1.4,13.8 L 14.6,13.8 Z" Fill="#ff4d45" />
+                                        <Rectangle Canvas.Left="7.2" Canvas.Top="5.8" Width="1.6" Height="4.1" Fill="#161616" />
+                                        <Rectangle Canvas.Left="7.2" Canvas.Top="11.0" Width="1.6" Height="1.5" Fill="#161616" />
+                                    </Canvas>
+                                </Viewbox>
+                                <CheckBox VerticalAlignment="Center"
+                                          IsChecked="{Binding IsWarningProven, Mode=TwoWay}"
+                                          Content="Works"
+                                          FontSize="12" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="5"
+                                       VerticalAlignment="Center"
+                                       HorizontalAlignment="Left"
+                                       Margin="6,0,0,0"
+                                       Opacity="0.4"
+                                       IsVisible="{Binding NoWarning}"
+                                       Text="-" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </Grid.DataTemplates>
+            <!-- Review Screen Header -->
+            <Border Grid.Row="0"
+                    Margin="0,0,0,14"
+                    Padding="16,12"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="4" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock FontSize="20"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Text="Playtest Review" />
+                            <Border Padding="8,2"
+                                    CornerRadius="10"
+                                    VerticalAlignment="Center"
+                                    Classes="review-pill-new"
+                                    IsVisible="{Binding HasReviewNew}">
+                                <TextBlock FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#ffffff"
+                                           Text="{Binding ReviewNewPillText}" />
+                            </Border>
+                            <Border Padding="8,2"
+                                    CornerRadius="10"
+                                    VerticalAlignment="Center"
+                                    Classes="review-pill-carried"
+                                    IsVisible="{Binding HasReviewCarried}">
+                                <TextBlock FontSize="11"
+                                           FontWeight="SemiBold"
+                                           Foreground="#ffffff"
+                                           Text="{Binding ReviewCarriedPillText}" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock FontSize="12.5"
+                                   Opacity="0.72"
+                                   Text="{Binding ReviewHeaderSubtitle}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="1"
+                                Orientation="Horizontal"
+                                Spacing="8"
+                                VerticalAlignment="Center">
+                        <Button Command="{Binding MarkAllReviewPlayedCommand}"
+                                IsVisible="{Binding HasPendingReviewItems}"
+                                ToolTip.Tip="Mark every remaining item in this run as played (crash warnings stay separate)">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <pi:Icon Value="fa-regular fa-circle-check" />
+                                <TextBlock Text="Mark all played" />
+                            </StackPanel>
+                        </Button>
+                        <Button Classes="accent"
+                                Command="{Binding CloseReviewScreenCommand}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <pi:Icon Value="fa-solid fa-arrow-left" />
+                                <TextBlock Text="Back to Mods" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Review Screen Body -->
+            <ScrollViewer Grid.Row="1">
+                <StackPanel Spacing="10">
+                    <!-- Column header strip when pending rows exist -->
+                    <Grid Margin="13,0,13,2"
+                          ColumnDefinitions="74,225,*,104,84,110"
+                          IsVisible="{Binding HasPendingReviewItems}">
+                        <TextBlock Grid.Column="0" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="STATUS" />
+                        <TextBlock Grid.Column="1" Margin="6,0,0,0" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="MODULE" />
+                        <TextBlock Grid.Column="2" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="CHECK" />
+                        <TextBlock Grid.Column="3" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="NOTES" />
+                        <TextBlock Grid.Column="4" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="PLAYED" />
+                        <TextBlock Grid.Column="5" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="WARNING" />
+                    </Grid>
+
+                    <!-- Main unplayed list (New first, then Carried) -->
+                    <ItemsControl ItemsSource="{Binding PendingReviewItems}"
+                                  IsVisible="{Binding HasPendingReviewItems}" />
+
+                    <!-- All caught up empty state -->
+                    <Border Padding="24,20"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            IsVisible="{Binding AllReviewItemsPlayed}">
+                        <StackPanel HorizontalAlignment="Center" Spacing="8">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                                <pi:Icon FontSize="18" Foreground="#22c55e" Value="fa-solid fa-circle-check" />
+                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="All modules from this run are marked played." />
+                            </StackPanel>
+                            <TextBlock FontSize="12.5"
+                                       Opacity="0.72"
+                                       HorizontalAlignment="Center"
+                                       Text="Click Back to Mods to edit your stack, or expand a section below to sign off warnings or undo a tick." />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Folded: Played rows whose crash-risk warning is not yet signed off -->
+                    <Expander IsExpanded="False"
+                              IsVisible="{Binding HasNotYetSignedOff}"
+                              HorizontalAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Viewbox Width="13" Height="13" VerticalAlignment="Center">
+                                    <Canvas Width="16" Height="16">
+                                        <Path Data="M 8,1.8 L 1.4,13.8 L 14.6,13.8 Z" Fill="#ff4d45" />
+                                        <Rectangle Canvas.Left="7.2" Canvas.Top="5.8" Width="1.6" Height="4.1" Fill="#161616" />
+                                        <Rectangle Canvas.Left="7.2" Canvas.Top="11.0" Width="1.6" Height="1.5" Fill="#161616" />
+                                    </Canvas>
+                                </Viewbox>
+                                <TextBlock FontWeight="SemiBold" Text="{Binding NotYetSignedOffHeader}" />
+                                <TextBlock FontSize="11.5" Opacity="0.65" VerticalAlignment="Center" Text="Played, crash warning still open" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <ItemsControl Margin="0,6,0,0"
+                                      ItemsSource="{Binding NotYetSignedOffItems}" />
+                    </Expander>
+
+                    <!-- Folded: Fully reviewed items from this run (for quick undo) -->
+                    <Expander IsExpanded="False"
+                              IsVisible="{Binding HasReviewedItems}"
+                              HorizontalAlignment="Stretch">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <pi:Icon FontSize="13" Foreground="#22c55e" Value="fa-regular fa-circle-check" />
+                                <TextBlock FontWeight="SemiBold" Text="{Binding ReviewedHeader}" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <ItemsControl Margin="0,6,0,0"
+                                      ItemsSource="{Binding ReviewedItems}" />
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
         </Grid>
 
         <Border Name="DragFadeMask"

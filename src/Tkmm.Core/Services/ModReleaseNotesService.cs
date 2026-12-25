@@ -27,6 +27,9 @@ public static partial class ModReleaseNotesService
     [GeneratedRegex(@"<!--\s*(?:new|changelog|whats[-_\s]?new)\s*:\s*(.+?)\s*-->", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex HtmlCommentRegex();
 
+    [GeneratedRegex(@"<!--.*?-->", RegexOptions.Singleline)]
+    private static partial Regex AnyHtmlCommentRegex();
+
     [GeneratedRegex(@"^\s*>\s?(.*)$")]
     private static partial Regex BlockquoteLineRegex();
 
@@ -61,7 +64,10 @@ public static partial class ModReleaseNotesService
             }
         }
 
-        var lines = normalized.Split('\n');
+        // Strip all HTML comments (including <!-- note: ... --> and already-extracted <!-- new: ... -->)
+        // so invisible metadata hints never leak into release-note tooltips.
+        var withoutComments = AnyHtmlCommentRegex().Replace(normalized, string.Empty);
+        var lines = withoutComments.Split('\n');
         for (int i = 0; i < lines.Length; i++) {
             var line = lines[i];
 

@@ -195,6 +195,7 @@ public class App : Application
 
             Program.NotifyUiFrameworkReady();
             Program.ProcessStartupArgs();
+            UiStallMonitor.Start();
         };
 
         MenuFactory = new AvaloniaMenuFactory(XamlRoot,

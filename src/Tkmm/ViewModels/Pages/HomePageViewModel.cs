@@ -1,17 +1,24 @@
+using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Tkmm.Actions;
+using Tkmm.Components;
 using Tkmm.Core;
 using Tkmm.Core.Services;
 using Tkmm.Core.TkOptimizer;
+using Tkmm.Dialogs;
+using Tkmm.Helpers;
 using Tkmm.Models;
 using TkSharp;
+using TkSharp.Core;
 using TkSharp.Core.Models;
 
 namespace Tkmm.ViewModels.Pages;
@@ -28,6 +35,69 @@ public partial class HomePageViewModel : ObservableObject
 
     public static ModReviewTracker ReviewTracker => ModReviewTracker.Shared;
 
+    public static ModNotesTracker NotesTracker => ModNotesTracker.Shared;
+
+    public ObservableCollection<ReviewItemViewModel> PendingReviewItems { get; } = [];
+    public ObservableCollection<ReviewItemViewModel> NotYetSignedOffItems { get; } = [];
+    public ObservableCollection<ReviewItemViewModel> ReviewedItems { get; } = [];
+
+    [ObservableProperty]
+    private bool _isReviewScreenVisible;
+
+    [ObservableProperty]
+    private bool _showModDisplayPage = true;
+
+    [ObservableProperty]
+    private bool _showReviewToolbarButton;
+
+    [ObservableProperty]
+    private string _reviewToolbarButtonText = "Review";
+
+    [ObservableProperty]
+    private string _reviewHeaderSubtitle = string.Empty;
+
+    [ObservableProperty]
+    private int _reviewNewCount;
+
+    [ObservableProperty]
+    private int _reviewCarriedCount;
+
+    [ObservableProperty]
+    private int _reviewPendingCount;
+
+    [ObservableProperty]
+    private bool _hasReviewNew;
+
+    [ObservableProperty]
+    private bool _hasReviewCarried;
+
+    [ObservableProperty]
+    private bool _hasPendingReviewItems;
+
+    [ObservableProperty]
+    private bool _allReviewItemsPlayed;
+
+    [ObservableProperty]
+    private bool _hasNotYetSignedOff;
+
+    [ObservableProperty]
+    private string _notYetSignedOffHeader = "Not yet signed off (0)";
+
+    [ObservableProperty]
+    private bool _hasReviewedItems;
+
+    [ObservableProperty]
+    private string _reviewedHeader = "Reviewed this run (0)";
+
+    public string ReviewNewPillText => $"{ReviewNewCount} new";
+    public string ReviewCarriedPillText => $"{ReviewCarriedCount} carried";
+    public string ReviewPendingPillText => $"{ReviewPendingCount} left";
+
+    partial void OnReviewNewCountChanged(int value) => OnPropertyChanged(nameof(ReviewNewPillText));
+    partial void OnReviewCarriedCountChanged(int value) => OnPropertyChanged(nameof(ReviewCarriedPillText));
+    partial void OnReviewPendingCountChanged(int value) => OnPropertyChanged(nameof(ReviewPendingPillText));
+
+    private static HomePageViewModel? _activeInstance;
     private static bool _mergeTrackerWired;
     private static readonly HashSet<TkModOptionGroup> InitializedOptionGroups = new(ReferenceEqualityComparer.Instance);
     private static TkProfile? _observedProfile;
@@ -46,21 +116,34 @@ public partial class HomePageViewModel : ObservableObject
 
     public HomePageViewModel()
     {
+        _activeInstance = this;
+
         if (!_mergeTrackerWired) {
             _mergeTrackerWired = true;
             PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.StackRecipeEdited += static () => App.DismissMergeSuccessToast();
             PendingMergeTracker.MergeOutputInvalidated += static () => App.DismissMergeSuccessToast();
             TkProfile.StateChanged += static () => {
-                PendingMergeTracker.Shared.Refresh();
+                UiStallMonitor.NoteUiAction("profile-state-changed");
+                PendingMergeTracker.Shared.Refresh(trigger: "profile-state-changed");
                 ModReviewTracker.Shared.NotifyChanged();
             };
-            TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh();
+            TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh(trigger: "optimizer-changed");
             ModManager.PropertyChanged += static (_, e) => {
                 if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
                     AttachProfileOptionExpansion(ModManager.CurrentProfile);
-                    PendingMergeTracker.Shared.Refresh();
+                    PendingMergeTracker.Shared.Refresh(trigger: "profile-switched");
                     ModReviewTracker.Shared.NotifyChanged();
+                }
+            };
+            ModReviewTracker.Shared.PropertyChanged += static (_, e) => {
+                if (e.PropertyName is nameof(ModReviewTracker.StateGeneration)) {
+                    _activeInstance?.ScheduleRefreshReviewScreen();
+                }
+            };
+            ModNotesTracker.Shared.PropertyChanged += static (_, e) => {
+                if (e.PropertyName is nameof(ModNotesTracker.StateGeneration)) {
+                    _activeInstance?.ScheduleRefreshReviewScreen();
                 }
             };
             if (Application.Current is { } app) {
@@ -82,14 +165,28 @@ public partial class HomePageViewModel : ObservableObject
                 }
                 return;
             }
+            if (e.PropertyName is nameof(Config.EnablePostMergeReviewScreen)) {
+                if (!Config.Shared.EnablePostMergeReviewScreen && ModReviewStateStore.Shared.IsReviewScreenOpen) {
+                    ModReviewTracker.Shared.SetReviewScreenOpen(false);
+                }
+                else {
+                    ScheduleRefreshReviewScreen();
+                }
+                return;
+            }
 #if !SWITCH
+            if (e.PropertyName is nameof(Config.ModNotesFolder) or nameof(Config.ModNotesOpenCommand)) {
+                ModNotesService.Shared.InvalidateNoteCache();
+                ModNotesTracker.Shared.NotifyChanged();
+                return;
+            }
             if (e.PropertyName is nameof(Config.MergeOutput)
                 or nameof(Config.EnablePinwick)
                 or nameof(Config.EnablePinwickDebug)
                 or nameof(Config.MergeAllMalsLocales)
                 or nameof(Config.GameLanguage)
                 or nameof(Config.UseRomfslite)) {
-                PendingMergeTracker.Shared.Refresh();
+                PendingMergeTracker.Shared.Refresh(trigger: $"config-{e.PropertyName}");
                 return;
             }
 
@@ -102,7 +199,8 @@ public partial class HomePageViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowApplyDropDown));
 #endif
         };
-        PendingMergeTracker.Shared.Refresh();
+        PendingMergeTracker.Shared.Refresh(trigger: "home-init");
+        RefreshReviewScreen();
     }
 
     private static void AttachProfileOptionExpansion(TkProfile? profile)
@@ -122,7 +220,8 @@ public partial class HomePageViewModel : ObservableObject
 
     private static void OnProfileModsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        PendingMergeTracker.Shared.Refresh();
+        PendingMergeTracker.Shared.Refresh(trigger: "mods-collection-changed");
+        _activeInstance?.ScheduleRefreshReviewScreen();
     }
 
     private static void OnProfilePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -420,6 +519,530 @@ public partial class HomePageViewModel : ObservableObject
     {
         if (target is not null && ModManager.CurrentProfile?.Selected is { } selected) {
             ReviewTracker.SetOptionWarningProven(selected.Mod, target, proven: false);
+        }
+    }
+
+    private void ScheduleRefreshReviewScreen()
+    {
+        if (Dispatcher.UIThread.CheckAccess()) {
+            RefreshReviewScreen();
+        }
+        else {
+            Dispatcher.UIThread.Post(RefreshReviewScreen);
+        }
+    }
+
+    public void RefreshReviewScreen()
+    {
+        var profile = ModManager.CurrentProfile;
+        bool hasMods = profile is { Mods.Count: > 0 };
+        var run = ModReviewStateStore.Shared.GetActiveReviewRunSnapshot();
+
+        var nextPending = new List<ReviewItemViewModel>();
+        var nextNotSignedOff = new List<ReviewItemViewModel>();
+        var nextReviewed = new List<ReviewItemViewModel>();
+
+        if (hasMods && run is { Items.Count: > 0 } && profile is not null) {
+            var modLookup = new Dictionary<string, TkProfileMod>(StringComparer.OrdinalIgnoreCase);
+            foreach (var pm in profile.Mods) {
+                modLookup.TryAdd(pm.Mod.Id.ToString(), pm);
+            }
+
+            foreach (var entry in run.Items) {
+                if (!modLookup.TryGetValue(entry.ModId, out var pm)) {
+                    continue;
+                }
+
+                var mod = pm.Mod;
+                TkModOption? opt = null;
+                if (!string.IsNullOrWhiteSpace(entry.OptionId)) {
+                    opt = mod.OptionGroups
+                        .SelectMany(static g => g.Options)
+                        .FirstOrDefault(o => string.Equals(o.Id.ToString(), entry.OptionId, StringComparison.OrdinalIgnoreCase));
+                    if (opt is null) {
+                        continue;
+                    }
+                }
+
+                bool isPlayed;
+                bool hasWarning;
+                bool isWarningProven;
+                string warningTooltip;
+                string checkSummary;
+                string checkTooltip;
+                ResolvedModNote note;
+
+                if (opt is not null) {
+                    isPlayed = ModReviewStateStore.Shared.IsOptionPlayed(mod, opt);
+                    var warnings = ModWarningService.ExtractWarnings(opt.Description);
+                    hasWarning = warnings.Count > 0;
+                    isWarningProven = hasWarning && ModReviewStateStore.Shared.IsOptionWarningProven(mod, opt);
+                    warningTooltip = hasWarning
+                        ? string.Join("\n", warnings.Select(static w => $"• {w}"))
+                        : string.Empty;
+                    (checkSummary, checkTooltip) = ModReviewStateStore.BuildCheckSummary(opt.Description);
+                    note = ModNotesService.Shared.ResolveOptionNote(opt);
+                }
+                else {
+                    isPlayed = ModReviewStateStore.Shared.IsModPlayed(mod);
+                    var warnings = ModWarningService.ExtractWarnings(mod.Description);
+                    hasWarning = warnings.Count > 0;
+                    isWarningProven = hasWarning && ModReviewStateStore.Shared.IsModWarningProven(mod);
+                    warningTooltip = hasWarning
+                        ? string.Join("\n", warnings.Select(static w => $"• {w}"))
+                        : string.Empty;
+                    (checkSummary, checkTooltip) = ModReviewStateStore.BuildCheckSummary(mod.Description);
+                    note = ModNotesService.Shared.ResolveModNote(mod);
+                }
+
+                var vm = new ReviewItemViewModel(
+                    modId: mod.Id,
+                    optionId: opt?.Id,
+                    profileMod: pm,
+                    option: opt,
+                    displayName: entry.DisplayName,
+                    parentModName: entry.ModName,
+                    versionDisplay: entry.VersionDisplay,
+                    isNewThisRun: entry.IsNewThisRun,
+                    checkSummary: checkSummary,
+                    checkTooltip: checkTooltip,
+                    isPlayed: isPlayed,
+                    hasWarning: hasWarning,
+                    isWarningProven: isWarningProven,
+                    warningTooltip: warningTooltip,
+                    note: note,
+                    onPlayedChanged: HandleReviewItemPlayedChanged,
+                    onWarningProvenChanged: HandleReviewItemWarningChanged);
+
+                if (!isPlayed) {
+                    nextPending.Add(vm);
+                }
+                else if (hasWarning && !isWarningProven) {
+                    nextNotSignedOff.Add(vm);
+                }
+                else {
+                    nextReviewed.Add(vm);
+                }
+            }
+        }
+
+        // Order pending items: New first, then Carried (preserving merge order within each group).
+        var orderedPending = nextPending
+            .OrderByDescending(static x => x.IsNewThisRun)
+            .ToList();
+
+        ReplaceCollection(PendingReviewItems, orderedPending);
+        ReplaceCollection(NotYetSignedOffItems, nextNotSignedOff);
+        ReplaceCollection(ReviewedItems, nextReviewed);
+
+        ReviewNewCount = orderedPending.Count(static x => x.IsNewThisRun);
+        ReviewCarriedCount = orderedPending.Count(static x => !x.IsNewThisRun);
+        ReviewPendingCount = orderedPending.Count;
+        HasReviewNew = ReviewNewCount > 0;
+        HasReviewCarried = ReviewCarriedCount > 0;
+        HasPendingReviewItems = orderedPending.Count > 0;
+        AllReviewItemsPlayed = orderedPending.Count == 0;
+
+        HasNotYetSignedOff = nextNotSignedOff.Count > 0;
+        NotYetSignedOffHeader = $"Not yet signed off ({nextNotSignedOff.Count})";
+
+        HasReviewedItems = nextReviewed.Count > 0;
+        ReviewedHeader = $"Reviewed this run ({nextReviewed.Count})";
+
+        if (run is not null) {
+            var localMerged = run.MergedAtUtc.ToLocalTime();
+            var timeLabel = localMerged.Date == DateTime.Today
+                ? $"Today {localMerged:h:mm tt}"
+                : localMerged.ToString("MMM d, h:mm tt");
+            ReviewHeaderSubtitle = $"{run.ProfileName}  ·  Merged {timeLabel}";
+        }
+        else {
+            ReviewHeaderSubtitle = string.Empty;
+        }
+
+        bool isOpen = hasMods && run is { IsOpen: true, Items.Count: > 0 };
+        IsReviewScreenVisible = isOpen;
+        ShowModDisplayPage = hasMods && !isOpen;
+
+        bool canShowToolbar = hasMods
+            && Config.Shared.EnablePostMergeReviewScreen
+            && run is { Items.Count: > 0 };
+        ShowReviewToolbarButton = canShowToolbar;
+        ReviewToolbarButtonText = orderedPending.Count > 0
+            ? $"Review ({orderedPending.Count})"
+            : "Review";
+    }
+
+    private static void ReplaceCollection<T>(ObservableCollection<T> target, IList<T> items)
+    {
+        target.Clear();
+        foreach (var item in items) {
+            target.Add(item);
+        }
+    }
+
+    private void HandleReviewItemPlayedChanged(ReviewItemViewModel item, bool played)
+    {
+        if (item.Option is not null) {
+            ReviewTracker.SetOptionPlayed(item.ProfileMod.Mod, item.Option, played);
+        }
+        else {
+            ReviewTracker.SetModPlayed(item.ProfileMod.Mod, played);
+        }
+    }
+
+    private void HandleReviewItemWarningChanged(ReviewItemViewModel item, bool proven)
+    {
+        if (item.Option is not null) {
+            ReviewTracker.SetOptionWarningProven(item.ProfileMod.Mod, item.Option, proven);
+        }
+        else {
+            ReviewTracker.SetModWarningProven(item.ProfileMod.Mod, proven);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenReviewScreen()
+    {
+        if (ModReviewStateStore.Shared.HasActiveReviewRun) {
+            ReviewTracker.SetReviewScreenOpen(true);
+        }
+    }
+
+    [RelayCommand]
+    private void CloseReviewScreen()
+    {
+        ReviewTracker.SetReviewScreenOpen(false);
+    }
+
+    [RelayCommand]
+    private async Task MarkAllReviewPlayed()
+    {
+        var pending = PendingReviewItems.ToList();
+        if (pending.Count == 0) {
+            return;
+        }
+
+        if (pending.Count >= 2) {
+            ContentDialog dialog = new() {
+                Title = "Mark all as played?",
+                Content = new TextBlock {
+                    Text = $"Mark {pending.Count} unplayed items from this run as played?\n\nCrash warnings stay separate and are not signed off.",
+                    TextWrapping = TextWrapping.WrapWithOverflow,
+                    MaxWidth = 420
+                },
+                PrimaryButtonText = "Mark all played",
+                CloseButtonText = "Cancel",
+                DefaultButton = ContentDialogButton.Primary
+            };
+
+            if (await dialog.ShowAsync() is not ContentDialogResult.Primary) {
+                return;
+            }
+        }
+
+        foreach (var item in pending) {
+            if (item.Option is not null) {
+                ModReviewStateStore.Shared.SetOptionPlayed(item.ProfileMod.Mod, item.Option, played: true);
+            }
+            else {
+                ModReviewStateStore.Shared.SetModPlayed(item.ProfileMod.Mod, played: true);
+            }
+        }
+
+        ReviewTracker.NotifyChanged();
+    }
+
+    [RelayCommand]
+    private async Task OpenReviewItemNote(ReviewItemViewModel? item)
+    {
+        if (item is null) {
+            return;
+        }
+
+        if (!item.Note.HasNote || string.IsNullOrWhiteSpace(item.Note.FilePath)) {
+            await LinkReviewItemNote(item);
+            return;
+        }
+
+        try {
+            ModNotesService.OpenNote(item.Note.FilePath);
+        }
+        catch (Exception ex) {
+            await ErrorDialog.ShowAsync(ex);
+        }
+    }
+
+    [RelayCommand]
+    private async Task LinkReviewItemNote(ReviewItemViewModel? item)
+    {
+        if (item is null) {
+            return;
+        }
+
+        await ShowLinkNoteDialogAsync(
+            isOption: item.Option is not null,
+            targetId: item.Option?.Id ?? item.ModId,
+            displayName: item.DisplayName,
+            versionDisplay: item.VersionDisplay,
+            summary: item.CheckSummary,
+            currentNote: item.Note);
+    }
+
+    [RelayCommand]
+    private async Task OpenOrLinkModNote(TkProfileMod? target)
+    {
+        if (target is null) {
+            return;
+        }
+
+        var resolved = ModNotesService.Shared.ResolveModNote(target.Mod);
+        await ShowLinkNoteDialogAsync(
+            isOption: false,
+            targetId: target.Mod.Id,
+            displayName: target.Mod.Name,
+            versionDisplay: ModReviewStateStore.GetModVersionDisplay(target.Mod),
+            summary: ModReviewStateStore.BuildCheckSummary(target.Mod.Description).Summary,
+            currentNote: resolved);
+    }
+
+    [RelayCommand]
+    private async Task OpenOrLinkOptionNote(TkModOption? target)
+    {
+        if (target is null || ModManager.CurrentProfile?.Selected is not { } selected) {
+            return;
+        }
+
+        var resolved = ModNotesService.Shared.ResolveOptionNote(target);
+        await ShowLinkNoteDialogAsync(
+            isOption: true,
+            targetId: target.Id,
+            displayName: ModReviewStateStore.CleanOptionDisplayName(target.Name),
+            versionDisplay: ModReviewStateStore.GetOptionVersionDisplay(selected.Mod, target),
+            summary: ModReviewStateStore.BuildCheckSummary(target.Description).Summary,
+            currentNote: resolved);
+    }
+
+    private static async Task ShowLinkNoteDialogAsync(
+        bool isOption,
+        Ulid targetId,
+        string displayName,
+        string versionDisplay,
+        string summary,
+        ResolvedModNote currentNote)
+    {
+        var notesFolder = Config.Shared.ModNotesFolder?.Trim();
+        bool hasFolder = !string.IsNullOrWhiteSpace(notesFolder) && Directory.Exists(notesFolder);
+        var allNotes = hasFolder ? ModNotesService.Shared.ListAvailableNotes(notesFolder, forceRefresh: true) : [];
+
+        var filterBox = new TextBox {
+            Watermark = "Filter notes by filename or heading..."
+        };
+
+        var filtered = new ObservableCollection<ModNoteFileInfo>(allNotes);
+        var listBox = new ListBox {
+            ItemsSource = filtered,
+            Height = 200,
+            IsVisible = hasFolder && allNotes.Count > 0
+        };
+
+        if (currentNote.HasNote && !string.IsNullOrWhiteSpace(currentNote.FilePath)) {
+            var currentItem = allNotes.FirstOrDefault(n =>
+                string.Equals(n.FullPath, currentNote.FilePath, StringComparison.OrdinalIgnoreCase));
+            if (currentItem is not null) {
+                listBox.SelectedItem = currentItem;
+            }
+        }
+
+        listBox.DisplayMemberBinding = new Avalonia.Data.Binding(nameof(ModNoteFileInfo.RelativePath));
+
+        filterBox.TextChanged += (_, _) => {
+            var q = (filterBox.Text ?? string.Empty).Trim();
+            filtered.Clear();
+            foreach (var n in allNotes) {
+                if (string.IsNullOrEmpty(q)
+                    || n.RelativePath.Contains(q, StringComparison.OrdinalIgnoreCase)
+                    || n.FirstHeading.Contains(q, StringComparison.OrdinalIgnoreCase)) {
+                    filtered.Add(n);
+                }
+            }
+        };
+
+        var statusLine = currentNote.HasNote
+            ? $"Current: {currentNote.DisplayName} ({currentNote.MatchKind switch {
+                ModNoteMatchKind.Manual => "pinned",
+                ModNoteMatchKind.Hint => "from mod hint",
+                ModNoteMatchKind.AutoMatched => "auto-matched",
+                _ => "linked"
+            }})"
+            : hasFolder
+                ? $"Notes folder: {notesFolder}"
+                : "No Mod Test Notes Folder configured yet (Settings -> Playtesting & Notes). You can still browse for any .md or .txt note file.";
+
+        var actionRow = new StackPanel {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8
+        };
+
+        string? pickedExternalPath = null;
+        bool openCurrentRequested = false;
+        bool openSettingsRequested = false;
+        bool unlinkRequested = false;
+        bool createRequested = false;
+        ContentDialog? dialog = null;
+
+        if (currentNote.HasNote && !string.IsNullOrWhiteSpace(currentNote.FilePath)) {
+            var openBtn = new Button { Content = "Open note" };
+            openBtn.Click += (_, _) => {
+                openCurrentRequested = true;
+                dialog?.Hide(ContentDialogResult.None);
+            };
+            actionRow.Children.Add(openBtn);
+        }
+
+        var browseBtn = new Button { Content = "Browse file..." };
+        browseBtn.Click += async (_, _) => {
+            var files = await App.XamlRoot.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions {
+                Title = $"Select test note for {displayName}",
+                AllowMultiple = false,
+                FileTypeFilter = [
+                    new FilePickerFileType("Notes") { Patterns = ["*.md", "*.txt"] },
+                    FilePickerFileTypes.All
+                ]
+            });
+
+            if (files is [{ } file] && file.TryGetLocalPath() is { } localPath) {
+                pickedExternalPath = localPath;
+                dialog?.Hide(ContentDialogResult.Primary);
+            }
+        };
+        actionRow.Children.Add(browseBtn);
+
+        if (hasFolder) {
+            var createBtn = new Button { Content = "Create new note" };
+            createBtn.Click += (_, _) => {
+                createRequested = true;
+                dialog?.Hide(ContentDialogResult.Primary);
+            };
+            actionRow.Children.Add(createBtn);
+        }
+        else {
+            var settingsBtn = new Button { Content = "Open Settings" };
+            settingsBtn.Click += (_, _) => {
+                openSettingsRequested = true;
+                dialog?.Hide(ContentDialogResult.None);
+            };
+            actionRow.Children.Add(settingsBtn);
+        }
+
+        if (currentNote.HasNote) {
+            var unlinkBtn = new Button { Content = "Unlink" };
+            unlinkBtn.Click += (_, _) => {
+                unlinkRequested = true;
+                dialog?.Hide(ContentDialogResult.Secondary);
+            };
+            actionRow.Children.Add(unlinkBtn);
+        }
+
+        var panel = new StackPanel {
+            Spacing = 8,
+            Width = 460
+        };
+        panel.Children.Add(new TextBlock {
+            Text = statusLine,
+            TextWrapping = TextWrapping.WrapWithOverflow,
+            Opacity = 0.85,
+            FontSize = 12
+        });
+
+        if (hasFolder && allNotes.Count > 0) {
+            panel.Children.Add(filterBox);
+            panel.Children.Add(listBox);
+        }
+        else if (hasFolder) {
+            panel.Children.Add(new TextBlock {
+                Text = "No .md or .txt files found in your notes folder yet. Use Create new note or Browse file.",
+                TextWrapping = TextWrapping.WrapWithOverflow,
+                FontStyle = FontStyle.Italic,
+                Opacity = 0.75
+            });
+        }
+
+        panel.Children.Add(actionRow);
+
+        dialog = new ContentDialog {
+            Title = $"Test Note: {displayName}",
+            Content = panel,
+            PrimaryButtonText = hasFolder && allNotes.Count > 0 ? "Pin selected" : string.Empty,
+            CloseButtonText = "Close",
+            DefaultButton = ContentDialogButton.Close
+        };
+
+        var result = await dialog.ShowAsync();
+
+        if (openCurrentRequested && !string.IsNullOrWhiteSpace(currentNote.FilePath)) {
+            try {
+                ModNotesService.OpenNote(currentNote.FilePath);
+            }
+            catch (Exception ex) {
+                await ErrorDialog.ShowAsync(ex);
+            }
+            return;
+        }
+
+        if (openSettingsRequested) {
+            PageManager.Shared.Focus(Page.Settings);
+            return;
+        }
+
+        if (unlinkRequested) {
+            if (isOption) {
+                ModNotesService.Shared.SuppressOptionNote(targetId);
+            }
+            else {
+                ModNotesService.Shared.SuppressModNote(targetId);
+            }
+            ModNotesTracker.Shared.NotifyChanged();
+            return;
+        }
+
+        if (createRequested) {
+            try {
+                var created = ModNotesService.Shared.CreateNoteFile(displayName, versionDisplay, summary, notesFolder);
+                if (isOption) {
+                    ModNotesService.Shared.SetOptionNoteLink(targetId, created, notesFolder);
+                }
+                else {
+                    ModNotesService.Shared.SetModNoteLink(targetId, created, notesFolder);
+                }
+                ModNotesTracker.Shared.NotifyChanged();
+                ModNotesService.OpenNote(created);
+            }
+            catch (Exception ex) {
+                await ErrorDialog.ShowAsync(ex);
+            }
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(pickedExternalPath)) {
+            if (isOption) {
+                ModNotesService.Shared.SetOptionNoteLink(targetId, pickedExternalPath, notesFolder);
+            }
+            else {
+                ModNotesService.Shared.SetModNoteLink(targetId, pickedExternalPath, notesFolder);
+            }
+            ModNotesTracker.Shared.NotifyChanged();
+            return;
+        }
+
+        if (result is ContentDialogResult.Primary && listBox.SelectedItem is ModNoteFileInfo selectedNote) {
+            if (isOption) {
+                ModNotesService.Shared.SetOptionNoteLink(targetId, selectedNote.FullPath, notesFolder);
+            }
+            else {
+                ModNotesService.Shared.SetModNoteLink(targetId, selectedNote.FullPath, notesFolder);
+            }
+            ModNotesTracker.Shared.NotifyChanged();
         }
     }
 }

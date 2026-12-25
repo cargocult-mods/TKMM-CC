@@ -23,12 +23,31 @@ public sealed record ModDotStatus(
     bool IsRootUnplayed,
     string TooltipText);
 
+public sealed class ReviewRunItemData
+{
+    public string ModId { get; set; } = string.Empty;
+    public string? OptionId { get; set; }
+    public string ModName { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string VersionDisplay { get; set; } = string.Empty;
+    public bool IsNewThisRun { get; set; }
+}
+
+public sealed class ActiveReviewRunData
+{
+    public bool IsOpen { get; set; }
+    public DateTime MergedAtUtc { get; set; }
+    public string ProfileName { get; set; } = string.Empty;
+    public List<ReviewRunItemData> Items { get; set; } = [];
+}
+
 public sealed class ModReviewStateData
 {
     public Dictionary<string, string> PlayedModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> PlayedOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public ActiveReviewRunData? ActiveReviewRun { get; set; }
 }
 
 [JsonSerializable(typeof(ModReviewStateData))]
@@ -457,6 +476,145 @@ public sealed partial class ModReviewStateStore
            || CanMarkModNew(profileMod)
            || HasAnyProvenWarning(profileMod);
 
+    public bool IsReviewScreenOpen {
+        get {
+            lock (SyncLock) {
+                return _data.ActiveReviewRun is { IsOpen: true, Items.Count: > 0 };
+            }
+        }
+    }
+
+    public bool HasActiveReviewRun {
+        get {
+            lock (SyncLock) {
+                return _data.ActiveReviewRun is { Items.Count: > 0 };
+            }
+        }
+    }
+
+    public ActiveReviewRunData? GetActiveReviewRunSnapshot()
+    {
+        lock (SyncLock) {
+            if (_data.ActiveReviewRun is not { } run) {
+                return null;
+            }
+
+            return new ActiveReviewRunData {
+                IsOpen = run.IsOpen,
+                MergedAtUtc = run.MergedAtUtc,
+                ProfileName = run.ProfileName,
+                Items = run.Items.Select(static i => new ReviewRunItemData {
+                    ModId = i.ModId,
+                    OptionId = i.OptionId,
+                    ModName = i.ModName,
+                    DisplayName = i.DisplayName,
+                    VersionDisplay = i.VersionDisplay,
+                    IsNewThisRun = i.IsNewThisRun
+                }).ToList()
+            };
+        }
+    }
+
+    public void RecordMergedReviewRun(TkProfile profile, MergeRunDiffSummary diff, bool autoOpen)
+    {
+        var optimizerId = TkOptimizerService.GetStaticId();
+        var items = new List<ReviewRunItemData>();
+        bool hasAnyUnplayed = false;
+
+        foreach (var pm in profile.Mods) {
+            if (!pm.IsEnabled || pm.Mod.Id == optimizerId) {
+                continue;
+            }
+
+            var mod = pm.Mod;
+            var modKey = mod.Id.ToString();
+            var selectedOpts = EnumerateSelectedOptions(pm).ToList();
+
+            foreach (var opt in selectedOpts) {
+                var optKey = opt.Id.ToString();
+                bool isNew = !diff.HadPreviousMerge || diff.NewOrChangedOptionIds.Contains(optKey);
+                var cleanName = CleanOptionDisplayName(opt.Name);
+                var verDisp = GetOptionVersionDisplay(mod, opt);
+                // Strip duplicate trailing "(vX)" from display name if it matches verDisp
+                if (!string.IsNullOrWhiteSpace(verDisp)
+                    && cleanName.EndsWith($"({verDisp})", StringComparison.OrdinalIgnoreCase)) {
+                    cleanName = cleanName[..^($"({verDisp})".Length)].Trim();
+                }
+
+                items.Add(new ReviewRunItemData {
+                    ModId = modKey,
+                    OptionId = optKey,
+                    ModName = (mod.Name ?? string.Empty).Trim(),
+                    DisplayName = string.IsNullOrWhiteSpace(cleanName) ? (opt.Name ?? string.Empty).Trim() : cleanName,
+                    VersionDisplay = verDisp,
+                    IsNewThisRun = isNew
+                });
+
+                if (!IsOptionPlayed(mod, opt)) {
+                    hasAnyUnplayed = true;
+                }
+            }
+
+            if (HasRootPayload(mod)) {
+                bool isNew = !diff.HadPreviousMerge || diff.NewOrChangedModIds.Contains(modKey);
+                items.Add(new ReviewRunItemData {
+                    ModId = modKey,
+                    OptionId = null,
+                    ModName = (mod.Name ?? string.Empty).Trim(),
+                    DisplayName = (mod.Name ?? string.Empty).Trim(),
+                    VersionDisplay = GetModVersionDisplay(mod),
+                    IsNewThisRun = isNew
+                });
+
+                if (!IsModPlayed(mod)) {
+                    hasAnyUnplayed = true;
+                }
+            }
+        }
+
+        lock (SyncLock) {
+            _data.ActiveReviewRun = new ActiveReviewRunData {
+                IsOpen = autoOpen && hasAnyUnplayed,
+                MergedAtUtc = diff.MergedAtUtc,
+                ProfileName = (profile.Name ?? string.Empty).Trim(),
+                Items = items
+            };
+            SaveUnsafe();
+        }
+    }
+
+    public void SetReviewScreenOpen(bool isOpen)
+    {
+        lock (SyncLock) {
+            if (_data.ActiveReviewRun is null) {
+                return;
+            }
+            if (_data.ActiveReviewRun.IsOpen == isOpen) {
+                return;
+            }
+            _data.ActiveReviewRun.IsOpen = isOpen;
+            SaveUnsafe();
+        }
+    }
+
+    public static (string Summary, string FullTooltip) BuildCheckSummary(string? description)
+    {
+        var releaseNotes = ModReleaseNotesService.ExtractNewInThisVersion(description);
+        if (!string.IsNullOrWhiteSpace(releaseNotes)) {
+            return (SummarizeFirstLine(releaseNotes), releaseNotes);
+        }
+
+        var stripped = ModWarningService.StripWarningAndSourceBoilerplate(description);
+        if (string.IsNullOrWhiteSpace(stripped)) {
+            return (string.Empty, string.Empty);
+        }
+
+        // Remove invisible HTML comments like <!-- note: slug -->
+        stripped = Regex.Replace(stripped, @"<!--.*?-->", string.Empty, RegexOptions.Singleline).Trim();
+        var first = SummarizeFirstLine(stripped);
+        return (first, stripped);
+    }
+
     private static string SummarizeFirstLine(string? notes)
     {
         if (string.IsNullOrWhiteSpace(notes)) {
@@ -570,9 +728,21 @@ public sealed partial class ModReviewTracker : ObservableObject
         NotifyChanged();
     }
 
+    public void SetModWarningProven(TkMod mod, bool proven)
+    {
+        ModReviewStateStore.Shared.SetModWarningProven(mod, proven);
+        NotifyChanged();
+    }
+
     public void SetOptionWarningProven(TkMod mod, TkModOption option, bool proven)
     {
         ModReviewStateStore.Shared.SetOptionWarningProven(mod, option, proven);
+        NotifyChanged();
+    }
+
+    public void SetReviewScreenOpen(bool isOpen)
+    {
+        ModReviewStateStore.Shared.SetReviewScreenOpen(isOpen);
         NotifyChanged();
     }
 

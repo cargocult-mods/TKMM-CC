@@ -130,7 +130,11 @@ public static class TKMM
 
         // Keep merge prep off the UI thread so the trivia popup can keep updating.
         await Task.Run(async () => {
+            var startTime = Stopwatch.GetTimestamp();
+            var t0 = startTime;
+
             EmptyMergeOutput(mergeOutput);
+            var emptyMs = Stopwatch.GetElapsedTime(t0).TotalMilliseconds;
 
             ITkModWriter writer = new FolderModWriter(mergeOutput);
 
@@ -145,21 +149,42 @@ public static class TKMM
                 : [Config.Shared.GameLanguage];
             TkMerger merger = new(writer, tkRom, locales, ipsOutputPath);
 
-            var startTime = Stopwatch.GetTimestamp();
-
+            var tTargets = Stopwatch.GetTimestamp();
             var targets = GetMergeTargets(profile, tkRom, locales, out var pinwickChangelog, out var pinwickGameDataNames)
                 .ToList();
+            var targetsMs = Stopwatch.GetElapsedTime(tTargets).TotalMilliseconds;
 
+            var tMerge = Stopwatch.GetTimestamp();
             await merger.MergeAsync(targets, ct).ConfigureAwait(false);
-            await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
+            var mergeAsyncMs = Stopwatch.GetElapsedTime(tMerge).TotalMilliseconds;
 
-            MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
+            var tOpt = Stopwatch.GetTimestamp();
+            await TkOptimizerService.Context.ApplyAsync(writer, profile, ct).ConfigureAwait(false);
+            var optMs = Stopwatch.GetElapsedTime(tOpt).TotalMilliseconds;
+
+            var tRecord = Stopwatch.GetTimestamp();
+            var mergeDiff = MergeStateStore.Shared.RecordMerge(profile, mergeOutput);
+            var recordMs = Stopwatch.GetElapsedTime(tRecord).TotalMilliseconds;
+
+            double refreshMs = 0;
+            double reviewRunMs = 0;
             if (IsActiveMergeOutput(mergeOutput)) {
-                PendingMergeTracker.Shared.Refresh(profile, mergeOutput, fromMergeSuccess: true);
+                var tRefresh = Stopwatch.GetTimestamp();
+                PendingMergeTracker.Shared.Refresh(profile, mergeOutput, fromMergeSuccess: true, trigger: "post-merge");
+                refreshMs = Stopwatch.GetElapsedTime(tRefresh).TotalMilliseconds;
+
+                var tReview = Stopwatch.GetTimestamp();
+                ModReviewStateStore.Shared.RecordMergedReviewRun(
+                    profile,
+                    mergeDiff,
+                    autoOpen: Config.Shared.EnablePostMergeReviewScreen);
                 ModReviewTracker.Shared.NotifyChanged();
+                reviewRunMs = Stopwatch.GetElapsedTime(tReview).TotalMilliseconds;
             }
 
+            double csvPrepMs = 0;
             try {
+                var tCsv = Stopwatch.GetTimestamp();
                 var exportRequest = SaveEditorGameDataExporter.Shared.CreateRequest(
                     profile,
                     mergeOutput,
@@ -168,12 +193,16 @@ public static class TKMM
                     pinwickChangelog,
                     pinwickGameDataNames);
                 SaveEditorGameDataExporter.Shared.SchedulePostMergeExport(exportRequest);
+                csvPrepMs = Stopwatch.GetElapsedTime(tCsv).TotalMilliseconds;
             }
             catch (Exception ex) {
                 TkLog.Instance.LogWarning(ex, "[SaveEditorCsv] Could not schedule background save editor CSV export.");
             }
 
             var delta = Stopwatch.GetElapsedTime(startTime);
+            TkLog.Instance.LogInformation(
+                "[Perf] Merge breakdown: total={TotalMs:F0}ms (empty={EmptyMs:F0}ms, targets+pinwick={TargetsMs:F0}ms, mergeAsync={MergeMs:F0}ms, optimizer={OptMs:F0}ms, recordMerge={RecordMs:F0}ms, refresh={RefreshMs:F0}ms, reviewRun={ReviewMs:F0}ms, csvPrep={CsvPrepMs:F0}ms)",
+                delta.TotalMilliseconds, emptyMs, targetsMs, mergeAsyncMs, optMs, recordMs, refreshMs, reviewRunMs, csvPrepMs);
             TkLog.Instance.LogInformation("Elapsed time: {TotalMilliseconds}ms", delta.TotalMilliseconds);
         }, ct).ConfigureAwait(false);
     }

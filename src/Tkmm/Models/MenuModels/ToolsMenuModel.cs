@@ -33,6 +33,12 @@ public sealed class ToolsMenuModel
     {
         return MergeActions.Instance.OpenMergeHistory();
     }
+
+    [TkMenu(TkLocale.Menu_ToolsOpenPlaytestReview, TkLocale.Menu_Tools, Icon = "fa-solid fa-clipboard-check")]
+    public static Task OpenPlaytestReview()
+    {
+        return MergeActions.Instance.OpenPlaytestReview();
+    }
 #endif
     
     [TkMenu(TkLocale.Menu_ToolsEmptyMergeOutput, TkLocale.Menu_Tools, InputGesture = "Alt + Delete", Icon = "fa-solid fa-trash-xmark")]

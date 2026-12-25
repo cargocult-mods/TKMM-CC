@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Humanizer;
 using Microsoft.Extensions.Logging;
+using Tkmm.Components;
 using Tkmm.Core;
 using Tkmm.Core.Services;
 using Tkmm.Dialogs;
@@ -63,6 +64,7 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
             }
 
             await TKMM.Merge(profile, ipsOutputPath, ct: modalCancelTokenSource.Token);
+            UiStallMonitor.NoteMergeCompleted();
             App.ToastMergeSuccess(string.Format(Locale["MergeActions_MergeSuccessful"], profile.Name),
                 Locale["MergeActions_MergeSuccessfulTitle"]);
             TkStatus.SetTemporary(Locale["Status_MergeCompleted"], "fa-circle-check");
@@ -294,6 +296,21 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
             TkLog.Instance.LogError(ex, "Could not open save editor CSV.");
             await ErrorDialog.ShowAsync(ex);
         }
+    }
+
+    [RelayCommand]
+    public async Task OpenPlaytestReview()
+    {
+        if (!ModReviewStateStore.Shared.HasActiveReviewRun) {
+            await MessageDialog.Show(
+                "No merged playtest run is recorded yet. Run a Merge first, then open Playtest Review.",
+                Locale[TkLocale.Menu_ToolsOpenPlaytestReview],
+                MessageDialogButtons.Ok);
+            return;
+        }
+
+        ModReviewTracker.Shared.SetReviewScreenOpen(true);
+        PageManager.Shared.Focus(Page.Home);
     }
 
     [RelayCommand]

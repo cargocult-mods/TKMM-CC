@@ -18,6 +18,7 @@ public class DesktopLogger : ILogger
     public static string CurrentLogFile { get; } = Path.Combine(_logsFolder, $"{DateTime.UtcNow:yy-MM-dd-HH-mm-ss}.log");
 
     private readonly string _group;
+    private readonly Lock _writeLock = new();
     private readonly StreamWriter _writer;
 
     public DesktopLogger(string group)
@@ -30,11 +31,8 @@ public class DesktopLogger : ILogger
         
         _group = group;
 
-        var fs = File.OpenWrite(CurrentLogFile);
-        fs.Seek(0, SeekOrigin.End);
-        
-        _writer = new StreamWriter(fs);
-        _writer.AutoFlush = true;
+        var fs = new FileStream(CurrentLogFile, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+        _writer = new StreamWriter(fs) { AutoFlush = true };
     }
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
@@ -48,7 +46,9 @@ public class DesktopLogger : ILogger
         Debug.WriteLine(log);
 #endif
 
-        _writer.WriteLine(log);
+        lock (_writeLock) {
+            _writer.WriteLine(log);
+        }
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
