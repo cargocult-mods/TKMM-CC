@@ -11,6 +11,7 @@
              xmlns:ext="clr-namespace:Tkmm.Markup"
              xmlns:components="clr-namespace:Tkmm.Components"
              xmlns:converters="clr-namespace:Tkmm.Converters"
+             xmlns:behaviors="clr-namespace:Tkmm.Behaviors"
              xmlns:ex="clr-namespace:Tkmm.Controls"
              d:DesignHeight="450"
              d:DesignWidth="800"
@@ -661,6 +662,7 @@
 
             <Grid Name="ModListGrid" Grid.Column="2">
                 <ListBox Classes="ModDragDropListBox"
+                         behaviors:ModListDragDropBehavior.Mode="ProfileReorder"
                          AutoScrollToSelectedItem="True"
                          DragDrop.AllowDrop="True"
                          ItemsSource="{Binding ModManager.CurrentProfile.Mods}"
@@ -681,7 +683,7 @@
                                         <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                     </MultiBinding>
                                 </ToolTip.Tip>
-                            <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto,Auto,Auto,22,22,Auto,Auto">
+                            <Grid Background="Transparent" ColumnDefinitions="14,*,Auto,Auto,Auto,Auto,22,22,Auto,Auto">
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuItem Header="{ext:Locale Menu_ModCheckUpdate}"
@@ -787,11 +789,30 @@
                                         </MenuItem>
                                     </MenuFlyout>
                                 </Grid.ContextFlyout>
-                                <TextBlock VerticalAlignment="Center"
+                                <Border Grid.Column="0"
+                                        Classes="mod-drag-grip"
+                                        VerticalAlignment="Stretch"
+                                        HorizontalAlignment="Stretch"
+                                        Padding="0,0,4,0"
+                                        ToolTip.Tip="Drag to reorder">
+                                    <Canvas Width="6"
+                                            Height="11"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                        <Ellipse Canvas.Left="0" Canvas.Top="0" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="0" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="0" Canvas.Top="4.5" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="4.5" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="0" Canvas.Top="9" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="9" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </Canvas>
+                                </Border>
+                                <TextBlock Grid.Column="1"
+                                           VerticalAlignment="Center"
                                            Background="Transparent"
                                            Text="{Binding Mod.Name}"
                                            TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1"
+                                <TextBlock Grid.Column="2"
                                            Margin="4,0,0,0"
                                            VerticalAlignment="Center"
                                            FontFamily="{StaticResource UbuntuMono}"
@@ -799,7 +820,7 @@
                                            Opacity="0.7"
                                            IsVisible="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).Config.ShowModVersionInList}"
                                            Text="{Binding Mod.Version, Converter={x:Static converters:ModVersionFormatConverter.Suffix}}" />
-                                <Border Grid.Column="2"
+                                <Border Grid.Column="3"
                                         VerticalAlignment="Center"
                                         IsVisible="{Binding Mod.HasSLink}"
                                         Padding="3" Margin="3,0,0,0"
@@ -809,7 +830,7 @@
                                     <TextBlock FontSize="8" FontWeight="Bold"
                                                Text="slnk" Foreground="#292206" />
                                 </Border>
-                                <Border Grid.Column="3"
+                                <Border Grid.Column="4"
                                         VerticalAlignment="Center"
                                         IsVisible="{Binding Mod.HasELink}"
                                         Padding="3" Margin="3,0,0,0"
@@ -819,7 +840,7 @@
                                     <TextBlock FontSize="8" FontWeight="Bold"
                                                Text="elnk" Foreground="#000102" />
                                 </Border>
-                                <Button Grid.Column="4"
+                                <Button Grid.Column="5"
                                         VerticalAlignment="Center"
                                         Padding="2" Margin="4,0,0,0"
                                         Background="Transparent"
@@ -841,7 +862,7 @@
                                     </ToolTip.Tip>
                                     <pi:Icon FontSize="13" Foreground="#f5a623" Value="fa-solid fa-circle-arrow-up" />
                                 </Button>
-                                <Button Grid.Column="5"
+                                <Button Grid.Column="6"
                                         Name="ModDotButton"
                                         Classes="sig-icon-btn"
                                         HorizontalAlignment="Center"
@@ -921,7 +942,7 @@
                                         </Viewbox>
                                     </Panel>
                                 </Button>
-                                <Button Grid.Column="6"
+                                <Button Grid.Column="7"
                                         Name="ModWarningButton"
                                         Classes="sig-icon-btn"
                                         HorizontalAlignment="Center"
@@ -960,7 +981,7 @@
                                         </Canvas>
                                     </Viewbox>
                                 </Button>
-                                <Border Grid.Column="7"
+                                <Border Grid.Column="8"
                                         Margin="5,0,0,0"
                                         Padding="1"
                                         CornerRadius="5"
@@ -999,7 +1020,7 @@
                                         </ToggleButton.Content>
                                     </ToggleButton>
                                 </Border>
-                                <Border Grid.Column="8"
+                                <Border Grid.Column="9"
                                         Margin="5,0,0,0"
                                         Padding="2"
                                         CornerRadius="4"

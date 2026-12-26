@@ -5,6 +5,8 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Tkmm.Actions;
 using Tkmm.Core;
+using Tkmm.Core.Helpers;
+using Tkmm.Core.Services;
 using TkSharp;
 using TkSharp.Core.Models;
 
@@ -30,17 +32,20 @@ public partial class ProfilesPageViewModel : ObservableObject
     [RelayCommand]
     private static void Create()
     {
+        ModManagerStateSaver.Shared?.FlushPendingSave();
         TkProfile newProfile = new() {
             Name = Locale[TkLocale.DefaultProfileName, TKMM.ModManager.Profiles.Count + 1]
         };
         
         TKMM.ModManager.Profiles.Add(newProfile);
         TKMM.ModManager.CurrentProfile = newProfile;
+        ModManagerStateSaver.Shared?.OnExternalDirectSaveCompleted();
     }
 
     [RelayCommand]
     private static void Duplicate()
     {
+        ModManagerStateSaver.Shared?.FlushPendingSave();
         var source = TKMM.ModManager.GetCurrentProfile();
         
         TkProfile newProfile = new() {
@@ -56,6 +61,7 @@ public partial class ProfilesPageViewModel : ObservableObject
         
         TKMM.ModManager.Profiles.Add(newProfile);
         TKMM.ModManager.CurrentProfile = newProfile;
+        ModManagerStateSaver.Shared?.OnExternalDirectSaveCompleted();
     }
 
     [RelayCommand]
@@ -81,13 +87,13 @@ public partial class ProfilesPageViewModel : ObservableObject
     [RelayCommand]
     private static void MoveUp()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveUp();
+        ProfileModOrderHelper.MoveUp(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]
     private static void MoveDown()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveDown();
+        ProfileModOrderHelper.MoveDown(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]

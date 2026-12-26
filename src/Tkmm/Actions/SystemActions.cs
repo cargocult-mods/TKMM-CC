@@ -119,7 +119,12 @@ public sealed partial class SystemActions : GuardedActionGroup<SystemActions>
     {
         try {
             Config.Shared.Save();
-            TKMM.ModManager.Save();
+            if (Tkmm.Core.Services.ModManagerStateSaver.Shared is { } saver) {
+                saver.SaveNow();
+            }
+            else {
+                TKMM.ModManager.Save();
+            }
             Environment.Exit(0);
         }
         catch (Exception ex) {

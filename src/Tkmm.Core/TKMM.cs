@@ -96,7 +96,9 @@ public static class TKMM
             }
         }
 
+        ModManagerStateSaver.Shared?.FlushPendingSave();
         ModManager.Import(mod, profile);
+        ModManagerStateSaver.Shared?.OnExternalDirectSaveCompleted();
 
         if (!existedInProfile
             && Config.Shared.OpenNewModsOnOptionsTab
@@ -120,6 +122,7 @@ public static class TKMM
 
     public static async ValueTask Merge(TkProfile profile, string? ipsOutputPath = null, string? mergeOutput = null, CancellationToken ct = default)
     {
+        ModManagerStateSaver.Shared?.FlushPendingSave();
         mergeOutput ??= MergedOutputFolder;
 
 #if SWITCH
@@ -284,6 +287,7 @@ public static class TKMM
         
     SkipLegacyUpdate:
         ModManager = TkModManager.Create(dataFolder);
+        ModManagerStateSaver.AttachShared(ModManager);
         ModManager.CurrentProfile = ModManager.GetCurrentProfile();
 
         ModManager.PropertyChanged += static (_, e) => {

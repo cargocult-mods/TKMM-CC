@@ -12,6 +12,7 @@ using FluentAvalonia.UI.Controls;
 using Tkmm.Actions;
 using Tkmm.Components;
 using Tkmm.Core;
+using Tkmm.Core.Helpers;
 using Tkmm.Core.Services;
 using Tkmm.Core.TkOptimizer;
 using Tkmm.Dialogs;
@@ -112,6 +113,7 @@ public partial class HomePageViewModel : ObservableObject
     private static bool _mergeTrackerWired;
     private static readonly HashSet<TkModOptionGroup> InitializedOptionGroups = new(ReferenceEqualityComparer.Instance);
     private static TkProfile? _observedProfile;
+    private static string? _lastObservedStackKey;
 
     public Config Config => Config.Shared;
 
@@ -131,17 +133,24 @@ public partial class HomePageViewModel : ObservableObject
 
         if (!_mergeTrackerWired) {
             _mergeTrackerWired = true;
+            ModManagerStateSaver.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.StackRecipeEdited += static () => App.DismissMergeSuccessToast();
             PendingMergeTracker.MergeOutputInvalidated += static () => App.DismissMergeSuccessToast();
             TkProfile.StateChanged += static () => {
+                if (ProfileModOrderHelper.IsBatching) {
+                    return;
+                }
                 UiStallMonitor.NoteUiAction("profile-state-changed");
-                PendingMergeTracker.Shared.Refresh(trigger: "profile-state-changed");
-                ModReviewTracker.Shared.NotifyChanged();
+                if (HasProfileStackChanged(ModManager.CurrentProfile)) {
+                    PendingMergeTracker.Shared.Refresh(trigger: "profile-state-changed");
+                    ModReviewTracker.Shared.NotifyChanged();
+                }
             };
             TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh(trigger: "optimizer-changed");
             ModManager.PropertyChanged += static (_, e) => {
                 if (e.PropertyName is nameof(TkModManager.CurrentProfile)) {
+                    _lastObservedStackKey = null;
                     AttachProfileOptionExpansion(ModManager.CurrentProfile);
                     PendingMergeTracker.Shared.Refresh(trigger: "profile-switched");
                     ModReviewTracker.Shared.NotifyChanged();
@@ -210,29 +219,58 @@ public partial class HomePageViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowApplyDropDown));
 #endif
         };
+        _lastObservedStackKey = ComputeProfileStackKey(ModManager.CurrentProfile);
         PendingMergeTracker.Shared.Refresh(trigger: "home-init");
         RefreshReviewScreen();
+    }
+
+    private static bool HasProfileStackChanged(TkProfile? profile)
+    {
+        var key = ComputeProfileStackKey(profile);
+        if (string.Equals(_lastObservedStackKey, key, StringComparison.Ordinal)) {
+            return false;
+        }
+        _lastObservedStackKey = key;
+        return true;
+    }
+
+    private static string ComputeProfileStackKey(TkProfile? profile)
+    {
+        if (profile is null) {
+            return string.Empty;
+        }
+
+        var sb = new System.Text.StringBuilder(256);
+        sb.Append(profile.Id).Append(':');
+        foreach (var pm in profile.Mods) {
+            sb.Append(pm.Mod.Id).Append('|')
+              .Append(pm.IsEnabled ? '1' : '0').Append('|')
+              .Append(pm.Mod.Version).Append('|');
+            foreach (var group in pm.Mod.OptionGroups) {
+                if (pm.SelectedOptions.TryGetValue(group, out var selected) && selected.Count > 0) {
+                    foreach (var opt in group.Options) {
+                        if (selected.Contains(opt)) {
+                            sb.Append(opt.Id).Append(',');
+                        }
+                    }
+                }
+            }
+            sb.Append(';');
+        }
+        return sb.ToString();
     }
 
     private static void AttachProfileOptionExpansion(TkProfile? profile)
     {
         if (_observedProfile is not null) {
             _observedProfile.PropertyChanged -= OnProfilePropertyChanged;
-            _observedProfile.Mods.CollectionChanged -= OnProfileModsCollectionChanged;
         }
 
         _observedProfile = profile;
         if (profile is not null) {
             profile.PropertyChanged += OnProfilePropertyChanged;
-            profile.Mods.CollectionChanged += OnProfileModsCollectionChanged;
             ExpandAllProfileOptionGroups(profile, force: false);
         }
-    }
-
-    private static void OnProfileModsCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
-    {
-        PendingMergeTracker.Shared.Refresh(trigger: "mods-collection-changed");
-        _activeInstance?.ScheduleRefreshReviewScreen();
     }
 
     private static void OnProfilePropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -347,25 +385,25 @@ public partial class HomePageViewModel : ObservableObject
     [RelayCommand]
     private static void MoveUp()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveUp();
+        ProfileModOrderHelper.MoveUp(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]
     private static void MoveDown()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveDown();
+        ProfileModOrderHelper.MoveDown(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]
     private static void MoveToTop()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveToTop();
+        ProfileModOrderHelper.MoveToTop(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]
     private static void MoveToBottom()
     {
-        TKMM.ModManager.GetCurrentProfile().MoveToBottom();
+        ProfileModOrderHelper.MoveToBottom(TKMM.ModManager.GetCurrentProfile());
     }
 
     [RelayCommand]

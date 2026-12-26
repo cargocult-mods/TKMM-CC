@@ -34,6 +34,7 @@ public sealed class ProfileActions : GuardedActionGroup<ProfileActions>
             return;
         }
         
+        Tkmm.Core.Services.ModManagerStateSaver.Shared?.FlushPendingSave();
         var removeIndex = TKMM.ModManager.Profiles.IndexOf(profile);
         TKMM.ModManager.Profiles.RemoveAt(removeIndex);
         
@@ -42,5 +43,6 @@ public sealed class ProfileActions : GuardedActionGroup<ProfileActions>
         }
 
         TKMM.ModManager.CurrentProfile = TKMM.ModManager.Profiles[removeIndex];
+        Tkmm.Core.Services.ModManagerStateSaver.Shared?.OnExternalDirectSaveCompleted();
     }
 }

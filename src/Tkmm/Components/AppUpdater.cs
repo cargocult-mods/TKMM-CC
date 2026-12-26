@@ -150,7 +150,12 @@ public static class AppUpdater
         }
 
         Config.SaveAll();
-        TKMM.ModManager.Save();
+        if (Tkmm.Core.Services.ModManagerStateSaver.Shared is { } saver) {
+            saver.SaveNow();
+        }
+        else {
+            TKMM.ModManager.Save();
+        }
         EnsureProcessStartLoaded();
 
         if (TryGetReplaceTarget(out var targetPath)) {

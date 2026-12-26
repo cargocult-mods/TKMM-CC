@@ -12,11 +12,19 @@ public class InstallModDropHandler : DropHandlerBase
 {
     public override bool Validate(object? sender, DragEventArgs e, object? sourceContext, object? targetContext, object? state)
     {
+        if (e.DataTransfer.Contains(ModListDragDropBehavior.DragPayloadFormat)) {
+            return false;
+        }
+
         return true;
     }
 
     public override async void Drop(object? sender, DragEventArgs e, object? sourceContext, object? targetContext)
     {
+        if (e.DataTransfer.Contains(ModListDragDropBehavior.DragPayloadFormat)) {
+            return;
+        }
+
         try {
             if (e.DataTransfer.TryGetFiles() is { } paths) {
                 foreach (var item in paths) {

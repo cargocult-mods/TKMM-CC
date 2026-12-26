@@ -253,7 +253,9 @@ public sealed partial class ModActions : GuardedActionGroup<ModActions>
 
         try {
             TkImageResolver.CleanTarget(target.Id.ToString());
+            Tkmm.Core.Services.ModManagerStateSaver.Shared?.FlushPendingSave();
             TKMM.ModManager.Uninstall(target);
+            Tkmm.Core.Services.ModManagerStateSaver.Shared?.OnExternalDirectSaveCompleted();
         }
         catch (Exception ex) {
             TkLog.Instance.LogError(ex, "An error occured while uninstalling the mod '{ModName}'. " +

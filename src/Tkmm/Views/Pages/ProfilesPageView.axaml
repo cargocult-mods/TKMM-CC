@@ -7,6 +7,7 @@
              xmlns:pi="clr-namespace:Projektanker.Icons.Avalonia;assembly=Projektanker.Icons.Avalonia"
              xmlns:pages="clr-namespace:Tkmm.ViewModels.Pages"
              xmlns:local="using:Tkmm.Views.Pages"
+             xmlns:behaviors="clr-namespace:Tkmm.Behaviors"
              xmlns:ext="clr-namespace:Tkmm.Markup"
              d:DesignHeight="450"
              d:DesignWidth="800"
@@ -73,19 +74,39 @@
                   RowDefinitions="*,Auto">
                 <ListBox Name="ProfileListBox"
                          Classes="ModDragDropListBox"
+                         behaviors:ModListDragDropBehavior.Mode="ProfileCrossList"
                          DragDrop.AllowDrop="True"
                          ItemsSource="{Binding ModManager.CurrentProfile.Mods}"
                          SelectedItem="{Binding ModManager.CurrentProfile.Selected}"
                          SelectionMode="AlwaysSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
-                            <Grid ColumnDefinitions="*,Auto">
-                                <TextBlock VerticalAlignment="Center"
+                            <Grid Background="Transparent" ColumnDefinitions="14,*,Auto">
+                                <Border Grid.Column="0"
+                                        Classes="mod-drag-grip"
+                                        VerticalAlignment="Stretch"
+                                        HorizontalAlignment="Stretch"
+                                        Padding="0,0,4,0"
+                                        ToolTip.Tip="Drag to reorder">
+                                    <Canvas Width="6"
+                                            Height="11"
+                                            HorizontalAlignment="Center"
+                                            VerticalAlignment="Center">
+                                        <Ellipse Canvas.Left="0" Canvas.Top="0" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="0" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="0" Canvas.Top="4.5" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="4.5" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="0" Canvas.Top="9" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                        <Ellipse Canvas.Left="4" Canvas.Top="9" Width="1.8" Height="1.8" Fill="{DynamicResource TextFillColorSecondaryBrush}" />
+                                    </Canvas>
+                                </Border>
+                                <TextBlock Grid.Column="1"
+                                           VerticalAlignment="Center"
                                            Background="Transparent"
                                            Text="{Binding Mod.Name}"
                                            TextTrimming="CharacterEllipsis"
                                            ToolTip.Tip="{Binding Mod.Name}" />
-                                <CheckBox Grid.Column="1"
+                                <CheckBox Grid.Column="2"
                                           Margin="5,0,0,0"
                                           Padding="0"
                                           IsChecked="{Binding IsEnabled}" />
@@ -130,12 +151,13 @@
             <ListBox Name="MasterListBox"
                      Grid.Row="1"
                      Classes="ModDragDropListBox"
+                     behaviors:ModListDragDropBehavior.Mode="LibrarySource"
                      DragDrop.AllowDrop="True"
                      ItemsSource="{Binding FilteredMods}"
                      SelectionMode="AlwaysSelected">
                 <ListBox.ItemTemplate>
                     <DataTemplate DataType="{x:Type tk:TkMod}">
-                        <Grid ColumnDefinitions="*,Auto,Auto">
+                        <Grid Background="Transparent" ColumnDefinitions="*,Auto,Auto">
                             <TextBlock VerticalAlignment="Center"
                                        Background="Transparent"
                                        Text="{Binding Name}"

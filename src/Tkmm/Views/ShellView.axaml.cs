@@ -108,6 +108,13 @@ public partial class ShellView : AppWindow
         catch (Exception ex) {
             TkLog.Instance.LogWarning(ex, "Could not save window size layout.");
         }
+
+        try {
+            Tkmm.Core.Services.ModManagerStateSaver.Shared?.FlushPendingSave();
+        }
+        catch (Exception ex) {
+            TkLog.Instance.LogWarning(ex, "Could not flush pending mod manager state save on close.");
+        }
     }
 #endif
 
