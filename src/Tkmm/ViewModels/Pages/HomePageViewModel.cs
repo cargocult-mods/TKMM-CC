@@ -380,58 +380,110 @@ public partial class HomePageViewModel : ObservableObject
         return ModActions.Instance.UninstallMod();
     }
 
-    [RelayCommand]
-    private static async Task ClickModDot(TkProfileMod? target)
+    public static string? BuildClickModDotConfirmBody(TkProfileMod target, ModReviewStateStore? store = null)
+    {
+        var review = store ?? ModReviewStateStore.Shared;
+        var mod = target.Mod;
+        var notPlayedChecked = review.GetUnplayedCheckedOptions(target);
+        int startedCheckedCount = notPlayedChecked.Count(o => review.IsOptionStarted(mod, o));
+        bool hasRoot = ModReviewStateStore.HasRootPayload(mod);
+        bool rootStarted = hasRoot && review.IsModStarted(mod);
+        bool rootUnplayed = hasRoot && review.GetModStage(mod) == ModReviewStage.Unplayed;
+
+        bool needsConfirm = notPlayedChecked.Count >= 2
+            || startedCheckedCount > 0
+            || rootStarted
+            || (rootUnplayed && notPlayedChecked.Count > 0);
+        if (!needsConfirm) {
+            return null;
+        }
+
+        if (notPlayedChecked.Count == 0) {
+            return $"Mark \"{mod.Name}\" (started) as seen?";
+        }
+
+        var lines = notPlayedChecked
+            .Take(8)
+            .Select(o => {
+                var label = ModReviewStateStore.CleanOptionDisplayName(o.Name);
+                return review.IsOptionStarted(mod, o)
+                    ? $"• {label} (started)"
+                    : $"• {label}";
+            })
+            .ToList();
+        if (notPlayedChecked.Count > 8) {
+            lines.Add($"• +{notPlayedChecked.Count - 8} more");
+        }
+
+        string itemWord = notPlayedChecked.Count == 1 ? "option" : "options";
+        var parts = new List<string>();
+        if (rootStarted) {
+            parts.Add($"Base mod \"{mod.Name}\" (started) will also be marked as seen.");
+        }
+        else if (rootUnplayed) {
+            parts.Add($"Base mod \"{mod.Name}\" (unplayed) will also be marked as seen.");
+        }
+
+        parts.Add($"Mark {notPlayedChecked.Count} open {itemWord} as seen?\n\n{string.Join("\n", lines)}");
+        return string.Join("\n\n", parts);
+    }
+
+    public static async Task ExecuteClickModDotAsync(
+        TkProfileMod? target,
+        Func<string, string, Task<bool>> confirmAsync,
+        ModReviewStateStore? store = null,
+        Action? onChanged = null)
     {
         if (target is null) {
             return;
         }
 
-        var notPlayedChecked = ModReviewStateStore.Shared.GetUnplayedCheckedOptions(target);
-        int startedCheckedCount = notPlayedChecked.Count(o => ModReviewStateStore.Shared.IsOptionStarted(target.Mod, o));
-        bool rootStarted = ModReviewStateStore.HasRootPayload(target.Mod) && ModReviewStateStore.Shared.IsModStarted(target.Mod);
-
-        if (notPlayedChecked.Count >= 2 || startedCheckedCount > 0 || rootStarted) {
-            string body;
-            if (notPlayedChecked.Count > 0) {
-                var lines = notPlayedChecked
-                    .Take(8)
-                    .Select(o => {
-                        var label = ModReviewStateStore.CleanOptionDisplayName(o.Name);
-                        return ModReviewStateStore.Shared.IsOptionStarted(target.Mod, o)
-                            ? $"• {label} (started)"
-                            : $"• {label}";
-                    })
-                    .ToList();
-                if (notPlayedChecked.Count > 8) {
-                    lines.Add($"• +{notPlayedChecked.Count - 8} more");
-                }
-
-                string itemWord = notPlayedChecked.Count == 1 ? "option" : "options";
-                body = $"Mark {notPlayedChecked.Count} open {itemWord} as seen?\n\n{string.Join("\n", lines)}";
-            }
-            else {
-                body = $"Mark \"{target.Mod.Name}\" (started) as seen?";
+        var review = store ?? ModReviewStateStore.Shared;
+        while (true) {
+            var body = BuildClickModDotConfirmBody(target, review);
+            if (body is null) {
+                break;
             }
 
-            ContentDialog dialog = new() {
-                Title = target.Mod.Name,
-                Content = new TextBlock {
-                    Text = body,
-                    TextWrapping = TextWrapping.WrapWithOverflow,
-                    MaxWidth = 420
-                },
-                PrimaryButtonText = "Mark seen",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Primary
-            };
-
-            if (await dialog.ShowAsync() is not ContentDialogResult.Primary) {
+            if (!await confirmAsync(target.Mod.Name, body)) {
                 return;
+            }
+
+            // Re-check in case review state changed while the confirmation dialog was open.
+            var bodyAfter = BuildClickModDotConfirmBody(target, review);
+            if (string.Equals(bodyAfter, body, StringComparison.Ordinal)) {
+                break;
             }
         }
 
-        ReviewTracker.SetModAndCheckedOptionsPlayed(target, played: true);
+        review.SetModAndCheckedOptionsPlayed(target, played: true);
+        if (onChanged is not null) {
+            onChanged();
+        }
+        else if (store is null) {
+            ReviewTracker.NotifyChanged();
+        }
+    }
+
+    [RelayCommand]
+    private static Task ClickModDot(TkProfileMod? target)
+    {
+        return ExecuteClickModDotAsync(
+            target,
+            confirmAsync: static async (title, body) => {
+                ContentDialog dialog = new() {
+                    Title = title,
+                    Content = new TextBlock {
+                        Text = body,
+                        TextWrapping = TextWrapping.WrapWithOverflow,
+                        MaxWidth = 420
+                    },
+                    PrimaryButtonText = "Mark seen",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Primary
+                };
+                return await dialog.ShowAsync() is ContentDialogResult.Primary;
+            });
     }
 
     [RelayCommand]

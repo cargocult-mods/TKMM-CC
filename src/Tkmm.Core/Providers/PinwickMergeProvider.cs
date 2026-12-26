@@ -1206,6 +1206,7 @@ public static partial class PinwickMergeProvider
         private const short ActorChallenge = 4;
 
         private const short ActTalk = 0;
+        private const short ActSetAdditionalChoice = 0;
         private const short ActSetBool = 0;
         private const short ActWait = 0;
         private const short ActProgress = 0;
@@ -1216,6 +1217,9 @@ public static partial class PinwickMergeProvider
         private const short QryChoice2 = 0;
         private const short QryChoice3 = 1;
         private const short QryChoice4 = 2;
+        private const short QryChoice8 = 3;
+
+        public readonly record struct AskNode(short EntryIdx, short TalkIdx);
 
         public DeckFlowBuilder(Dictionary<string, string[]> msgs, Dictionary<int, string> choices)
         {
@@ -1225,7 +1229,7 @@ public static partial class PinwickMergeProvider
 
             _fc.Actors.Add(CreateBfevActor("Npc_EventStarter", ["EventTalk"], ["EventQueryIsOnRecentTalkFlag"], exceptionalBindType: 1));
             _fc.Actors.Add(CreateBfevActor("GameDataActor", ["EventTriggerSetGameDataBool"], ["EventQueryIsGameDataBool", "EventQueryIsGameDataBoolExp"]));
-            _fc.Actors.Add(CreateBfevActor("GameSystemActor", [], ["EventQueryTalkChoice2", "EventQueryTalkChoice3", "EventQueryTalkChoice4"]));
+            _fc.Actors.Add(CreateBfevActor("GameSystemActor", ["EventTriggerSetMessageAdditionalChoice"], ["EventQueryTalkChoice2", "EventQueryTalkChoice3", "EventQueryTalkChoice4", "EventQueryTalkChoice8"]));
             _fc.Actors.Add(CreateBfevActor("EventSystemActor", ["EventWait"], []));
             _fc.Actors.Add(CreateBfevActor("ChallengeSystemActor", ["EventTriggerProgressChallengeStep", "EventTriggerRollbackChallengeStep"], []));
         }
@@ -1282,23 +1286,54 @@ public static partial class PinwickMergeProvider
 
         public short Ask(string label, int[] choiceIds, int choiceCancelNo = 0)
         {
+            if (choiceIds.Length is < 2 or > 4) {
+                throw new InvalidOperationException($"Use AskChoice for 5-6 choice menus (got {choiceIds.Length})");
+            }
+            return AskChoice(label, choiceIds, choiceCancelNo).EntryIdx;
+        }
+
+        public AskNode AskChoice(string label, int[] choiceIds, int choiceCancelNo = 0, short nextIdx = -1)
+        {
+            if (choiceIds.Length is < 2 or > 6) {
+                throw new InvalidOperationException($"Unsupported choice count {choiceIds.Length}");
+            }
+
             UsedMsgs.Add(label);
             foreach (var c in choiceIds) UsedChoices.Add(c);
-            return AddEvent(new ActionEvent(NextName()) {
+
+            short talkIdx = AddEvent(new ActionEvent(NextName()) {
                 ActorIndex = ActorStarter,
                 ActorActionIndex = ActTalk,
                 Parameters = BuildTalkParams(label, choiceIds, choiceCancelNo),
-                NextEventIndex = -1
+                NextEventIndex = nextIdx
             });
+
+            if (choiceIds.Length <= 4) {
+                return new AskNode(talkIdx, talkIdx);
+            }
+
+            // Vanilla 5- and 6-choice pattern (DmF_SY_StatueVenus): declare extra choice slots 5..6 immediately before EventTalk.
+            var addParams = new Container();
+            addParams["ChoiceLabel5"] = new ContainerItem { Int = choiceIds[4] };
+            addParams["ChoiceLabel6"] = new ContainerItem { Int = choiceIds.Length >= 6 ? choiceIds[5] : 0 };
+            short addIdx = AddEvent(new ActionEvent(NextName()) {
+                ActorIndex = ActorGameSystem,
+                ActorActionIndex = ActSetAdditionalChoice,
+                Parameters = addParams,
+                NextEventIndex = talkIdx
+            });
+
+            return new AskNode(addIdx, talkIdx);
         }
 
-        public short Menu(short askIdx, short[] targets)
+        public short ReserveChoiceSwitch(int choiceCount, short attachTalkIdx = -1)
         {
-            short qIdx = targets.Length switch {
+            short qIdx = choiceCount switch {
                 2 => QryChoice2,
                 3 => QryChoice3,
                 4 => QryChoice4,
-                _ => throw new InvalidOperationException($"Unsupported choice count {targets.Length}")
+                5 or 6 => QryChoice8,
+                _ => throw new InvalidOperationException($"Unsupported choice count {choiceCount}")
             };
 
             var sw = new SwitchEvent(NextName()) {
@@ -1306,13 +1341,36 @@ public static partial class PinwickMergeProvider
                 ActorQueryIndex = qIdx,
                 Parameters = new Container()
             };
+            short swIdx = AddEvent(sw);
+            if (attachTalkIdx >= 0) {
+                ((ActionEvent)_fc.Events[attachTalkIdx]).NextEventIndex = swIdx;
+            }
+            return swIdx;
+        }
+
+        public void PopulateChoiceSwitch(short swIdx, short[] targets)
+        {
+            var sw = (SwitchEvent)_fc.Events[swIdx];
             for (int i = 0; i < targets.Length; i++) {
                 sw.SwitchCases.Add(new SwitchEvent.SwitchCase(i, (ushort)targets[i]));
             }
-            short swIdx = AddEvent(sw);
-            ((ActionEvent)_fc.Events[askIdx]).NextEventIndex = swIdx;
+            if (sw.ActorQueryIndex == QryChoice8) {
+                // Route unused cases (5..7 or 6..7) to the final exit/cancel target, matching vanilla DmF_SY_StatueVenus.
+                ushort cancelTarget = (ushort)targets[^1];
+                for (int i = targets.Length; i < 8; i++) {
+                    sw.SwitchCases.Add(new SwitchEvent.SwitchCase(i, cancelTarget));
+                }
+            }
+        }
+
+        public short Menu(AskNode ask, short[] targets)
+        {
+            short swIdx = ReserveChoiceSwitch(targets.Length, ask.TalkIdx);
+            PopulateChoiceSwitch(swIdx, targets);
             return swIdx;
         }
+
+        public short Menu(short askIdx, short[] targets) => Menu(new AskNode(askIdx, askIdx), targets);
 
         public short Wait(int frames, short nextIdx = -1)
         {
@@ -1488,6 +1546,10 @@ public static partial class PinwickMergeProvider
             [913] = "Not this one.",
             [914] = "Let's hear the old ones.",
             [915] = "That's enough for now.",
+            [916] = "Next page...",
+            [917] = "Next flags...",
+            [918] = "Other mods.",
+            [919] = "Exit.",
         };
 
         if (dialogue is not null) {
@@ -1509,8 +1571,11 @@ public static partial class PinwickMergeProvider
             msgs[$"Crumb_{leads[i].Key}"] = leads[i].Crumb;
         }
 
+        // Sort unplayed and started debug leads first, matching Pinwick's lead order.
         var debugLeads = enableDebug
-            ? leads.Where(static l => l.DebugFlags.Count > 0).ToList()
+            ? leads.Where(static l => l.DebugFlags.Count > 0)
+                .OrderByDescending(static l => l.IsFresh)
+                .ToList()
             : [];
         bool hasAnyDebug = debugLeads.Count > 0;
 
@@ -1536,51 +1601,74 @@ public static partial class PinwickMergeProvider
         var ctx = new DeckFlowBuilder(msgs, choices);
         short leave = ctx.Wait(3, -1);
 
-        static List<List<T>> PaginateGeneric<T>(List<T> items)
+        static List<List<T>> PaginateForward<T>(List<T> items, int nonLastMax, int lastMax)
         {
             List<List<T>> pages = [];
             int pos = 0;
-            while (items.Count - pos > 3) {
-                pages.Add([items[pos], items[pos + 1]]);
-                pos += 2;
+            while (items.Count - pos > lastMax) {
+                pages.Add(items.GetRange(pos, nonLastMax));
+                pos += nonLastMax;
             }
             pages.Add(items.GetRange(pos, items.Count - pos));
             return pages;
         }
 
-        // Builds a paginated DEBUG flag menu for one lead, returning to returnTarget on Back/Done.
-        short BuildLeadDebugSubmenu(CompiledLead lead, short returnTarget, int exitChoiceId)
+        // Builds a 6-slot forward-only DEBUG flag menu for one lead:
+        // - Earlier pages: up to 4 flags + "Next flags..." + "Exit." [B -> leave]
+        // - Last/single page: up to 4 flags + optional return row ("Other mods." / "Done.") + "Exit." [B -> leave]
+        //   (or up to 5 flags + "Exit." [B -> leave] when no return row is needed, e.g. single debug mod)
+        // - Toggling or applying a flag fuses the "[DEBUG] ...: ON/OFF." line directly onto the reopened menu
+        //   choices (sharing the page's EventQueryTalkChoice switch) so the next press can toggle again or exit.
+        short BuildLeadDebugSubmenu(CompiledLead lead, short? returnTarget, int? returnChoiceId)
         {
+            bool hasReturn = returnTarget.HasValue && returnChoiceId.HasValue;
             var flagItems = lead.DebugFlags.Select((df, fi) => (Spec: df, Idx: fi)).ToList();
-            var pages = PaginateGeneric(flagItems);
-            var pageAsks = new short[pages.Count];
+            var pages = PaginateForward(flagItems, nonLastMax: 4, lastMax: hasReturn ? 4 : 5);
+            var pageChoiceIds = new int[pages.Count][];
+            var pageAsks = new DeckFlowBuilder.AskNode[pages.Count];
+            var pageSwitches = new short[pages.Count];
 
             for (int pi = 0; pi < pages.Count; pi++) {
+                bool isLast = pi == pages.Count - 1;
                 List<int> cids = [.. pages[pi].Select(x => debugFlagChoiceIds[(lead.Key, x.Idx)])];
-                if (pi < pages.Count - 1) cids.Add(900);
-                cids.Add(exitChoiceId);
-                pageAsks[pi] = ctx.Ask("Debug_PickFlag", [.. cids]);
+                if (!isLast) {
+                    cids.Add(917); // Next flags...
+                }
+                else if (hasReturn) {
+                    cids.Add(returnChoiceId!.Value); // Other mods. (918) or Done. (912)
+                }
+                cids.Add(919); // Exit. [B]
+
+                int[] cidsArr = [.. cids];
+                pageChoiceIds[pi] = cidsArr;
+                pageAsks[pi] = ctx.AskChoice("Debug_PickFlag", cidsArr, choiceCancelNo: 0);
+                pageSwitches[pi] = ctx.ReserveChoiceSwitch(cidsArr.Length, pageAsks[pi].TalkIdx);
             }
 
             for (int pi = 0; pi < pages.Count; pi++) {
+                bool isLast = pi == pages.Count - 1;
+                int[] cidsArr = pageChoiceIds[pi];
+                short swIdx = pageSwitches[pi];
                 List<short> targets = [];
+
                 foreach (var (spec, fi) in pages[pi]) {
                     short actionIdx;
                     if (spec.Flags.Count == 1 && spec.Flags[0].Value is null) {
-                        // Interactive toggle: query current bool, flip it, and confirm ON/OFF
+                        // Interactive toggle: query current bool, flip it, and show ON/OFF fused onto this page's menu.
                         string flagName = spec.Flags[0].Flag;
-                        short offTalk = ctx.Talk($"DbgOff_{lead.Key}_{fi}", pageAsks[pi]);
-                        short setFalse = ctx.SetBool(flagName, false, offTalk);
-                        short onTalk = ctx.Talk($"DbgOn_{lead.Key}_{fi}", pageAsks[pi]);
-                        short setTrue = ctx.SetBool(flagName, true, onTalk);
+                        var offAsk = ctx.AskChoice($"DbgOff_{lead.Key}_{fi}", cidsArr, choiceCancelNo: 0, nextIdx: swIdx);
+                        short setFalse = ctx.SetBool(flagName, false, offAsk.EntryIdx);
+                        var onAsk = ctx.AskChoice($"DbgOn_{lead.Key}_{fi}", cidsArr, choiceCancelNo: 0, nextIdx: swIdx);
+                        short setTrue = ctx.SetBool(flagName, true, onAsk.EntryIdx);
                         actionIdx = ctx.QueryBool(flagName, setFalse, setTrue);
                     }
                     else {
-                        // Explicit single-value or multi-flag preset
+                        // Explicit single-value or multi-flag preset, fused onto this page's menu.
                         string msgKey = spec.Flags.Count == 1
                             ? (spec.Flags[0].Value == true ? $"DbgOn_{lead.Key}_{fi}" : $"DbgOff_{lead.Key}_{fi}")
                             : $"DbgSet_{lead.Key}_{fi}";
-                        short cur = ctx.Talk(msgKey, pageAsks[pi]);
+                        var presetAsk = ctx.AskChoice(msgKey, cidsArr, choiceCancelNo: 0, nextIdx: swIdx);
+                        short cur = presetAsk.EntryIdx;
                         for (int k = spec.Flags.Count - 1; k >= 0; k--) {
                             cur = ctx.SetBool(spec.Flags[k].Flag, spec.Flags[k].Value ?? true, cur);
                         }
@@ -1589,18 +1677,24 @@ public static partial class PinwickMergeProvider
                     targets.Add(actionIdx);
                 }
 
-                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
-                targets.Add(pi > 0 ? pageAsks[pi - 1] : returnTarget);
-                ctx.Menu(pageAsks[pi], [.. targets]);
+                if (!isLast) {
+                    targets.Add(pageAsks[pi + 1].EntryIdx);
+                }
+                else if (hasReturn) {
+                    targets.Add(returnTarget!.Value);
+                }
+                targets.Add(leave); // Exit. [B] always exits Pinwick immediately.
+
+                ctx.PopulateChoiceSwitch(swIdx, [.. targets]);
             }
 
-            return pageAsks[0];
+            return pageAsks[0].EntryIdx;
         }
 
         short AddIfOpen(CompiledLead lead, short nextIdx)
         {
             short mark = enableDebug && lead.DebugFlags.Count > 0
-                ? ctx.MarkWithCrumbChoices(lead.Key, nextIdx, returnTarget => BuildLeadDebugSubmenu(lead, returnTarget, exitChoiceId: 912))
+                ? ctx.MarkWithCrumbChoices(lead.Key, nextIdx, returnTarget => BuildLeadDebugSubmenu(lead, returnTarget, returnChoiceId: 912))
                 : ctx.MarkWithCrumbChoices(lead.Key, nextIdx);
 
             var checkMarked = ctx.QueryBool(MarkedFlag(lead.Key), nextIdx, mark);
@@ -1675,32 +1769,35 @@ public static partial class PinwickMergeProvider
             ? (short)-1
             : ctx.Ask("Deck_Top", [.. Enumerable.Range(0, sheets.Count).Select(static i => 200 + i), 302]);
 
-        short BuildDebugMenuForLeads(List<CompiledLead> subset, short returnTarget)
+        short BuildDebugMenuForLeads(List<CompiledLead> subset)
         {
             if (subset.Count == 1) {
-                return BuildLeadDebugSubmenu(subset[0], returnTarget, exitChoiceId: 901);
+                return BuildLeadDebugSubmenu(subset[0], returnTarget: null, returnChoiceId: null);
             }
 
-            var pages = PaginateGeneric(subset);
-            var pageAsks = new short[pages.Count];
+            var pages = PaginateForward(subset, nonLastMax: 4, lastMax: 5);
+            var pageAsks = new DeckFlowBuilder.AskNode[pages.Count];
             for (int pi = 0; pi < pages.Count; pi++) {
+                bool isLast = pi == pages.Count - 1;
                 List<int> cids = [.. pages[pi].Select(l => 1000 + leadIndex[l.Key])];
-                if (pi < pages.Count - 1) cids.Add(900);
-                cids.Add(901);
-                pageAsks[pi] = ctx.Ask("Debug_PickLead", [.. cids]);
+                if (!isLast) cids.Add(916); // Next page...
+                cids.Add(919); // Exit. [B]
+                pageAsks[pi] = ctx.AskChoice("Debug_PickLead", [.. cids], choiceCancelNo: 0);
             }
 
             for (int pi = 0; pi < pages.Count; pi++) {
+                bool isLast = pi == pages.Count - 1;
                 List<short> targets = [];
                 foreach (var lead in pages[pi]) {
-                    targets.Add(BuildLeadDebugSubmenu(lead, pageAsks[pi], exitChoiceId: 901));
+                    // "Other mods." on the last flag page returns to Mod Picker Page 1 so every mod stays reachable without Back paging.
+                    targets.Add(BuildLeadDebugSubmenu(lead, returnTarget: pageAsks[0].EntryIdx, returnChoiceId: 918));
                 }
-                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
-                targets.Add(pi > 0 ? pageAsks[pi - 1] : returnTarget);
+                if (!isLast) targets.Add(pageAsks[pi + 1].EntryIdx);
+                targets.Add(leave);
                 ctx.Menu(pageAsks[pi], [.. targets]);
             }
 
-            return pageAsks[0];
+            return pageAsks[0].EntryIdx;
         }
 
         List<short> deckEntries = [];
@@ -1718,7 +1815,7 @@ public static partial class PinwickMergeProvider
                 short alreadyHaveGroup;
                 if (groupDebugLeads.Count > 0) {
                     alreadyHaveGroup = ctx.Ask("GroupAlreadyHave", [911, 302], choiceCancelNo: 0);
-                    short groupDbg = BuildDebugMenuForLeads(groupDebugLeads, deckAsk);
+                    short groupDbg = BuildDebugMenuForLeads(groupDebugLeads);
                     ctx.Menu(alreadyHaveGroup, [groupDbg, deckAsk]);
                 }
                 else if (hasAnyDebug) {
@@ -1748,7 +1845,7 @@ public static partial class PinwickMergeProvider
                     short noteAsk;
                     if (leadHasDebug) {
                         noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 911, 901]);
-                        short singleDbg = BuildLeadDebugSubmenu(lead, noteAsk, exitChoiceId: 901);
+                        short singleDbg = BuildLeadDebugSubmenu(lead, noteAsk, returnChoiceId: 912);
                         ctx.Menu(noteAsk, [markOne, singleDbg, pageAsks[pi]]);
                     }
                     else {
@@ -1760,7 +1857,7 @@ public static partial class PinwickMergeProvider
                     short alreadyMarked;
                     if (leadHasDebug) {
                         alreadyMarked = ctx.Ask("AlreadyMarked", [910, 911, 913], choiceCancelNo: 0);
-                        short markedDbg = BuildLeadDebugSubmenu(lead, alreadyMarked, exitChoiceId: 901);
+                        short markedDbg = BuildLeadDebugSubmenu(lead, alreadyMarked, returnChoiceId: 912);
                         ctx.Menu(alreadyMarked, [pageAsks[pi], markedDbg, scrubSingle]);
                     }
                     else {
@@ -1773,7 +1870,7 @@ public static partial class PinwickMergeProvider
                         short alreadyBegun;
                         if (leadHasDebug) {
                             alreadyBegun = ctx.Ask("AlreadyBegun", [911, 901], choiceCancelNo: 0);
-                            short begunDbg = BuildLeadDebugSubmenu(lead, pageAsks[pi], exitChoiceId: 901);
+                            short begunDbg = BuildLeadDebugSubmenu(lead, pageAsks[pi], returnChoiceId: 912);
                             ctx.Menu(alreadyBegun, [begunDbg, pageAsks[pi]]);
                         }
                         else {
@@ -1789,7 +1886,7 @@ public static partial class PinwickMergeProvider
             }
 
             if (singleSheet && hasAnyDebug) {
-                short topDebug = BuildDebugMenuForLeads(debugLeads, deckAsk);
+                short topDebug = BuildDebugMenuForLeads(debugLeads);
                 ctx.Menu(deckAsk, [markEverything, pageAsks[0], topDebug, leave]);
                 ctx.Menu(alreadyHaveAll, [topDebug, leave]);
             }
@@ -1806,11 +1903,11 @@ public static partial class PinwickMergeProvider
         else {
             ctx.Menu(topAsk, [.. deckEntries, rootAsk]);
             if (hasAnyDebug) {
-                short topDebug = BuildDebugMenuForLeads(debugLeads, rootAsk);
+                short topDebug = BuildDebugMenuForLeads(debugLeads);
                 ctx.Menu(rootAsk, [markEverything, topAsk, topDebug, leave]);
                 ctx.Menu(alreadyHaveAll, [topDebug, leave]);
                 foreach (var (askIdx, returnTarget) in deferredTopDebugAsks) {
-                    ctx.Menu(askIdx, [BuildDebugMenuForLeads(debugLeads, returnTarget), returnTarget]);
+                    ctx.Menu(askIdx, [topDebug, returnTarget]);
                 }
             }
             else {
