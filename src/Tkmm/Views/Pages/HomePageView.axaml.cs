@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Tkmm.ViewModels.Pages;
 
 namespace Tkmm.Views.Pages;
@@ -32,5 +33,28 @@ public partial class HomePageView : UserControl
         HomePageViewModel.Layout.LeftPanel = ModDisplayPage.ColumnDefinitions[0].Width;
         HomePageViewModel.Layout.RightPanel = ModDisplayPage.ColumnDefinitions[2].Width;
         HomePageViewModel.Layout.Save();
+    }
+
+    private void CodePatchRow_PointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (DataContext is HomePageViewModel vm
+            && sender is Control { DataContext: CodePatchListItemViewModel row }) {
+            vm.SetHoveredCodePatchRow(row);
+        }
+    }
+
+    private void CodePatchRow_PointerExited(object? sender, PointerEventArgs e)
+    {
+        if (DataContext is HomePageViewModel vm
+            && sender is Control { DataContext: CodePatchListItemViewModel row }) {
+            vm.ClearHoveredCodePatchRow(row);
+        }
+    }
+
+    private void CodePatchList_PointerExited(object? sender, PointerEventArgs e)
+    {
+        if (DataContext is HomePageViewModel vm) {
+            vm.ClearHoveredCodePatchRow(null);
+        }
     }
 }

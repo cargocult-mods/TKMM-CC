@@ -110,6 +110,7 @@ public static class TKMM
 
         PendingMergeTracker.Shared.InvalidateAndRefresh(mod.Id, profile ?? ModManager.CurrentProfile);
         ModReviewTracker.Shared.NotifyChanged();
+        CodePatchAuditTracker.Shared.Refresh(profile ?? ModManager.CurrentProfile, trigger: "install");
 
 #if !SWITCH
         if (ModHasRomfsLiteExFlag(mod)) {
@@ -147,6 +148,7 @@ public static class TKMM
             }
 
             using var tkRom = GetTkRom();
+            CodePatchAuditTracker.Shared.SetTargetBuild(tkRom.NsoBinaryId, tkRom.GameVersion, refresh: false);
             string[] locales = Config.Shared.MergeAllMalsLocales
                 ? [.. Config.Shared.GameLanguages.Select(language => language.Value)]
                 : [Config.Shared.GameLanguage];
@@ -181,7 +183,11 @@ public static class TKMM
                     profile,
                     mergeDiff,
                     autoOpen: Config.Shared.EnablePostMergeReviewScreen);
+                if (Config.Shared.EnablePostMergeReviewScreen) {
+                    CodePatchAuditTracker.Shared.CloseInspector();
+                }
                 ModReviewTracker.Shared.NotifyChanged();
+                CodePatchAuditTracker.Shared.Refresh(profile, trigger: "post-merge");
                 reviewRunMs = Stopwatch.GetElapsedTime(tReview).TotalMilliseconds;
             }
 
@@ -297,6 +303,9 @@ public static class TKMM
         };
 
         ReaderProvider = new TkModReaderProvider(ModManager, RomProvider);
+        ReaderProvider.Register(new PatchRepairSevenZipModReader(ModManager, RomProvider, ReaderProvider));
+        ReaderProvider.Register(new PatchRepairFolderModReader(ModManager, RomProvider));
+        ReaderProvider.Register(new PatchRepairArchiveModReader(ModManager, RomProvider, ReaderProvider));
         ReaderProvider.Register(new GameBananaModReader(ReaderProvider));
         ReaderProvider.Register(new External7zModReader(ModManager, RomProvider, ReaderProvider));
 
@@ -356,8 +365,19 @@ public static class TKMM
 
         profile ??= ModManager.GetCurrentProfile();
         var optimizerId = TkOptimizerService.GetStaticId();
-        
-        var targets = TkModManager.GetMergeTargets(profile, mod => mod.Mod.Id != optimizerId)
+
+        var modTargets = TkModManager.GetMergeTargets(profile, mod => mod.Mod.Id != optimizerId);
+        var disabledCodePatchKeys = CodePatchStateStore.Shared.GetDisabledSourceKeys(profile);
+        if (disabledCodePatchKeys.Count > 0) {
+            var disabledChangelogs = CodePatchAuditService.CollectDisabledChangelogs(profile, disabledCodePatchKeys, optimizerId);
+            if (disabledChangelogs.Count > 0) {
+                modTargets = modTargets.Select(cl => disabledChangelogs.Contains(cl)
+                    ? CodePatchAuditService.CloneWithoutPatchFiles(cl)
+                    : cl);
+            }
+        }
+
+        var targets = modTargets
             .Append(TkOptimizerService.GetMod(profile));
         
         if (ModsEnabledMalsProvider.CreateDefaultMalsChangelog(Config.Shared.GameLanguage) is { } defaultMalsChangelog)

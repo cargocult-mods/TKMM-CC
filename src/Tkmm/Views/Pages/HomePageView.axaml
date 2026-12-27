@@ -27,6 +27,63 @@
         <Style Selector="Border.review-pill-carried">
             <Setter Property="Background" Value="#52525b" />
         </Style>
+        <Style Selector="Border.codepatch-banner">
+            <Setter Property="Background" Value="#24d97706" />
+            <Setter Property="BorderBrush" Value="#d97706" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Border.codepatch-row">
+            <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorDefaultBrush}" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CardStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+        </Style>
+        <Style Selector="Border.codepatch-row:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource ControlStrongStrokeColorDefaultBrush}" />
+        </Style>
+        <Style Selector="Border.codepatch-row.codepatch-row-affected">
+            <Setter Property="BorderBrush" Value="#d97706" />
+            <Setter Property="Background" Value="#20d97706" />
+        </Style>
+        <Style Selector="Border.codepatch-row.codepatch-row-dimmed">
+            <Setter Property="Background" Value="#0dffffff" />
+        </Style>
+        <Style Selector="Border.codepatch-row ToolTip">
+            <Setter Property="MaxWidth" Value="640" />
+        </Style>
+        <Style Selector="TextBlock.codepatch-dimmed">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Panel.codepatch-dimmed">
+            <Setter Property="Opacity" Value="0.55" />
+        </Style>
+        <Style Selector="Button.codepatch-name-link">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.codepatch-name-link /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+        </Style>
+        <Style Selector="Button.codepatch-name-link:pointerover TextBlock">
+            <Setter Property="TextDecorations" Value="Underline" />
+        </Style>
+        <Style Selector="Button.codepatch-subtle-btn">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Opacity" Value="0.72" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+        <Style Selector="Button.codepatch-subtle-btn:pointerover">
+            <Setter Property="Opacity" Value="1" />
+        </Style>
         <Style Selector="Border.review-row-started">
             <Setter Property="BorderBrush" Value="#d97706" />
             <Setter Property="Background" Value="#1cd97706" />
@@ -660,8 +717,35 @@
                           ResizeDirection="Columns"
                           DragCompleted="ColumnSplitter_DragCompleted" />
 
-            <Grid Name="ModListGrid" Grid.Column="2">
-                <ListBox Classes="ModDragDropListBox"
+            <Grid Name="ModListGrid" Grid.Column="2" RowDefinitions="Auto,*">
+                <Border Grid.Row="0"
+                        Margin="0,0,0,8"
+                        Padding="10,7"
+                        Classes="codepatch-banner"
+                        IsVisible="{Binding HasUnreviewedCodePatchIssues}">
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <pi:Icon Grid.Column="0"
+                                 VerticalAlignment="Center"
+                                 FontSize="13"
+                                 Foreground="#f59e0b"
+                                 Value="fa-solid fa-triangle-exclamation" />
+                        <TextBlock Grid.Column="1"
+                                   VerticalAlignment="Center"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding CodePatchBannerText}"
+                                   TextTrimming="CharacterEllipsis"
+                                   ToolTip.Tip="{Binding CodePatchBannerText}" />
+                        <Button Grid.Column="2"
+                                Padding="8,3"
+                                FontSize="11.5"
+                                Classes="apply-dirty"
+                                Command="{Binding OpenCodePatchInspectorCommand}"
+                                Content="Inspect" />
+                    </Grid>
+                </Border>
+                <Grid Grid.Row="1">
+                <ListBox Classes="ModDragDropListBox HasDragGrip"
                          behaviors:ModListDragDropBehavior.Mode="ProfileReorder"
                          AutoScrollToSelectedItem="True"
                          DragDrop.AllowDrop="True"
@@ -683,7 +767,7 @@
                                         <Binding Path="StateGeneration" Source="{x:Static pages:HomePageViewModel.MergeTracker}" />
                                     </MultiBinding>
                                 </ToolTip.Tip>
-                            <Grid Background="Transparent" ColumnDefinitions="14,*,Auto,Auto,Auto,Auto,22,22,Auto,Auto">
+                            <Grid Background="Transparent" ColumnDefinitions="12,*,Auto,Auto,Auto,Auto,22,22,Auto,Auto">
                                 <Grid.ContextFlyout>
                                     <MenuFlyout>
                                         <MenuItem Header="{ext:Locale Menu_ModCheckUpdate}"
@@ -793,7 +877,7 @@
                                         Classes="mod-drag-grip"
                                         VerticalAlignment="Stretch"
                                         HorizontalAlignment="Stretch"
-                                        Padding="0,0,4,0"
+                                        Padding="0,0,2,0"
                                         ToolTip.Tip="Drag to reorder">
                                     <Canvas Width="6"
                                             Height="11"
@@ -1055,6 +1139,7 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                </Grid>
             </Grid>
 
             <Grid Grid.Row="1"
@@ -1110,6 +1195,16 @@
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <pi:Icon Value="fa-solid fa-clipboard-check" />
                             <TextBlock Text="{Binding ReviewToolbarButtonText}" />
+                        </StackPanel>
+                    </Button>
+                    <Button Margin="2.5"
+                            Command="{Binding OpenCodePatchInspectorCommand}"
+                            IsVisible="{Binding ShowCodePatchToolbarButton}"
+                            Classes.apply-dirty="{Binding HasUnreviewedCodePatchIssues}"
+                            ToolTip.Tip="Inspect ExeFS code patches, version mismatches, and overlaps">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <pi:Icon Value="fa-solid fa-microchip" />
+                            <TextBlock Text="{Binding CodePatchToolbarButtonText}" />
                         </StackPanel>
                     </Button>
                     <Button Margin="2.5"
@@ -1371,6 +1466,32 @@
             <!-- Review Screen Body -->
             <ScrollViewer Grid.Row="1">
                 <StackPanel Spacing="10">
+                    <!-- Persistent code-patch attention strip so issues are not missed after an unattended merge -->
+                    <Border Padding="12,9"
+                            Classes="codepatch-banner"
+                            IsVisible="{Binding HasUnreviewedCodePatchIssues}">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <pi:Icon Grid.Column="0"
+                                     VerticalAlignment="Center"
+                                     FontSize="15"
+                                     Foreground="#f59e0b"
+                                     Value="fa-solid fa-triangle-exclamation" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                <TextBlock FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Text="{Binding CodePatchBannerText}" />
+                                <TextBlock FontSize="11.5"
+                                           Opacity="0.8"
+                                           Text="Review code-patch overlaps or wrong-version skips before launching the game." />
+                            </StackPanel>
+                            <Button Grid.Column="2"
+                                    Padding="10,4"
+                                    Classes="apply-dirty"
+                                    Command="{Binding OpenCodePatchInspectorCommand}"
+                                    Content="Inspect Code Patches" />
+                        </Grid>
+                    </Border>
+
                     <!-- Column header strip when pending rows exist -->
                     <Grid Margin="13,0,13,2"
                           ColumnDefinitions="74,215,*,104,174,104"
@@ -1440,6 +1561,177 @@
                         <ItemsControl Margin="0,6,0,0"
                                       ItemsSource="{Binding ReviewedItems}" />
                     </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <Grid Name="CodePatchInspectorPage"
+              Margin="25"
+              IsVisible="{Binding IsCodePatchInspectorVisible}"
+              RowDefinitions="Auto,*">
+            <Grid.DataTemplates>
+                <DataTemplate DataType="{x:Type pages:CodePatchListItemViewModel}">
+                    <Border Margin="0,0,0,5"
+                            Padding="12,8"
+                            Classes="codepatch-row"
+                            Classes.codepatch-row-affected="{Binding IsHighlightedByHover}"
+                            Classes.codepatch-row-dimmed="{Binding IsDimmed}"
+                            PointerEntered="CodePatchRow_PointerEntered"
+                            PointerExited="CodePatchRow_PointerExited"
+                            ToolTip.Placement="Top"
+                            ToolTip.VerticalOffset="-6">
+                        <ToolTip.Tip>
+                            <TextBlock MaxWidth="616"
+                                       TextWrapping="Wrap"
+                                       Text="{Binding TooltipText}" />
+                        </ToolTip.Tip>
+                        <Grid ColumnDefinitions="28,28,*,Auto,Auto" ColumnSpacing="8">
+                            <CheckBox Grid.Column="0"
+                                      Margin="0"
+                                      Padding="0"
+                                      MinWidth="0"
+                                      VerticalAlignment="Center"
+                                      IsChecked="{Binding IsPatchEnabled, Mode=TwoWay}"
+                                      IsEnabled="{Binding CanTogglePatch}" />
+
+                            <TextBlock Grid.Column="1"
+                                       VerticalAlignment="Center"
+                                       FontFamily="{StaticResource UbuntuMono}"
+                                       FontSize="12.5"
+                                       Opacity="0.65"
+                                       Classes.codepatch-dimmed="{Binding IsDimmed}"
+                                       Text="{Binding OrderLabel}" />
+
+                            <Panel Grid.Column="2"
+                                   VerticalAlignment="Center"
+                                   Classes.codepatch-dimmed="{Binding IsDimmed}">
+                                <Button Classes="codepatch-name-link"
+                                        IsVisible="{Binding CanOpenMod}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).OpenCodePatchRowModCommand}"
+                                        CommandParameter="{Binding}">
+                                    <TextBlock FontSize="13.5"
+                                               FontWeight="Medium"
+                                               Text="{Binding DisplayName}"
+                                               TextTrimming="CharacterEllipsis" />
+                                </Button>
+                                <TextBlock FontSize="13.5"
+                                           FontWeight="Medium"
+                                           IsVisible="{Binding !CanOpenMod}"
+                                           Text="{Binding DisplayName}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Panel>
+
+                            <StackPanel Grid.Column="3"
+                                        Orientation="Horizontal"
+                                        Spacing="6"
+                                        VerticalAlignment="Center">
+                                <pi:Icon FontSize="12"
+                                         VerticalAlignment="Center"
+                                         Foreground="#f59e0b"
+                                         IsVisible="{Binding HasWarningIcon}"
+                                         Value="fa-solid fa-triangle-exclamation" />
+                                <pi:Icon FontSize="12"
+                                         VerticalAlignment="Center"
+                                         Foreground="#22c55e"
+                                         IsVisible="{Binding HasAllowedIcon}"
+                                         Value="fa-regular fa-circle-check" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="12.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="#f59e0b"
+                                           IsVisible="{Binding IsWarningStatus}"
+                                           Text="{Binding StatusText}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="12.5"
+                                           Foreground="#f59e0b"
+                                           IsVisible="{Binding IsOffWithRiskStatus}"
+                                           Text="{Binding StatusText}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="12.5"
+                                           Opacity="0.68"
+                                           IsVisible="{Binding HasAllowedIcon}"
+                                           Text="{Binding StatusText}" />
+                                <TextBlock VerticalAlignment="Center"
+                                           FontSize="12.5"
+                                           Opacity="0.62"
+                                           IsVisible="{Binding IsMutedStatus}"
+                                           Text="{Binding StatusText}" />
+                            </StackPanel>
+
+                            <Panel Grid.Column="4" VerticalAlignment="Center" IsVisible="{Binding ShowActionButton}">
+                                <Button Padding="10,3"
+                                        FontSize="12"
+                                        IsVisible="{Binding IsPrimaryAction}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ExecuteCodePatchRowActionCommand}"
+                                        CommandParameter="{Binding}"
+                                        Content="{Binding ActionButtonText}" />
+                                <Button Classes="codepatch-subtle-btn"
+                                        IsVisible="{Binding IsSubtleAction}"
+                                        Command="{Binding $parent[UserControl].((pages:HomePageViewModel)DataContext).ExecuteCodePatchRowActionCommand}"
+                                        CommandParameter="{Binding}"
+                                        Content="{Binding ActionButtonText}" />
+                            </Panel>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </Grid.DataTemplates>
+
+            <!-- Code Patches Header -->
+            <Border Grid.Row="0"
+                    Margin="0,0,0,12"
+                    Padding="16,12"
+                    CornerRadius="8"
+                    BorderThickness="1"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
+                <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock FontSize="20"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center"
+                                       Text="Code Patches" />
+                            <TextBlock FontSize="12.5"
+                                       Opacity="0.65"
+                                       VerticalAlignment="Center"
+                                       IsVisible="{Binding HasCodePatchTargetPill}"
+                                       Text="{Binding CodePatchTargetPillText}" />
+                        </StackPanel>
+                        <TextBlock FontSize="12.5"
+                                   Opacity="0.72"
+                                   Text="{Binding CodePatchHeaderSubtitle}"
+                                   TextWrapping="WrapWithOverflow" />
+                    </StackPanel>
+
+                    <Button Grid.Column="1"
+                            Classes="accent"
+                            VerticalAlignment="Center"
+                            Command="{Binding CloseCodePatchInspectorCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <pi:Icon Value="fa-solid fa-arrow-left" />
+                            <TextBlock Text="Back" />
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Code Patches Ordered List -->
+            <ScrollViewer Grid.Row="1" PointerExited="CodePatchList_PointerExited">
+                <StackPanel>
+                    <ItemsControl ItemsSource="{Binding CodePatchRows}"
+                                  IsVisible="{Binding HasCodePatchRows}" />
+
+                    <Border Padding="22,18"
+                            CornerRadius="8"
+                            BorderThickness="1"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            IsVisible="{Binding NoCodePatchRows}">
+                        <TextBlock HorizontalAlignment="Center"
+                                   FontSize="13.5"
+                                   Opacity="0.72"
+                                   Text="No code patches in this profile." />
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
         </Grid>

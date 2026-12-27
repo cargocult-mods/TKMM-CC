@@ -10,11 +10,16 @@ using Humanizer;
 using Microsoft.Extensions.Logging;
 using Tkmm.Core;
 using Tkmm.Core.Helpers;
+using Tkmm.Core.IO.Readers;
+using Tkmm.Core.Services;
 using Tkmm.Dialogs;
 using TkSharp;
 using TkSharp.Core;
+using TkSharp.Core.IO;
 using TkSharp.Core.Models;
 using TkSharp.Packaging;
+using TkSharp.Packaging.IO.Serialization;
+using TkSharp.Packaging.IO.Writers;
 
 namespace Tkmm.ViewModels.Pages;
 
@@ -170,7 +175,15 @@ public sealed partial class ProjectsPageViewModel : ObservableObject
         await using var output = await file.OpenWriteAsync();
 
         using var tkRom = TKMM.GetTkRom();
-        await Project.Package(output, tkRom);
+        foreach (var group in Project.Mod.OptionGroups) {
+            group.SyncSelectionCollectionsFromOptions();
+        }
+        ArchiveModWriter archiveWriter = new();
+        ITkModWriter writer = new RomfsBucketModWriter(archiveWriter);
+        await Project.Build(writer, tkRom);
+        ExefsPatchParser.RepairProjectFolderPatches(Project);
+        TkPackWriter.Write(output, Project.Mod);
+        archiveWriter.Compile(output);
 
         TkStatus.SetTemporary($"Packaged '{Project.Mod.Name}'", "fa-regular fa-box-circle-check");
     }
@@ -189,8 +202,10 @@ public sealed partial class ProjectsPageViewModel : ObservableObject
             var writer = TKMM.ModManager.GetSystemWriter(new TkModContext(Project.Mod.Id));
             using var tkRom = TKMM.GetTkRom();
             await Project.Build(writer, tkRom, TKMM.ModManager.GetSystemSource(Project.Mod.Id.ToString()));
+            ExefsPatchParser.RepairProjectFolderPatches(Project);
 
             TKMM.ModManager.Import(Project.Mod);
+            CodePatchAuditTracker.Shared.Refresh(TKMM.ModManager.CurrentProfile, trigger: "project-install");
 
             TkStatus.SetTemporary($"Installed '{Project.Mod.Name}'", "fa-regular fa-circle-check");
         }

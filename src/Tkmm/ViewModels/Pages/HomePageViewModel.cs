@@ -38,9 +38,45 @@ public partial class HomePageViewModel : ObservableObject
 
     public static ModNotesTracker NotesTracker => ModNotesTracker.Shared;
 
+    public static CodePatchAuditTracker CodePatchTracker => CodePatchAuditTracker.Shared;
+
     public ObservableCollection<ReviewItemViewModel> PendingReviewItems { get; } = [];
     public ObservableCollection<ReviewItemViewModel> NotYetSignedOffItems { get; } = [];
     public ObservableCollection<ReviewItemViewModel> ReviewedItems { get; } = [];
+
+    public ObservableCollection<CodePatchListItemViewModel> CodePatchRows { get; } = [];
+
+    private string? _hoveredCodePatchSourceKey;
+
+    [ObservableProperty]
+    private bool _isCodePatchInspectorVisible;
+
+    [ObservableProperty]
+    private bool _hasUnreviewedCodePatchIssues;
+
+    [ObservableProperty]
+    private string _codePatchBannerText = string.Empty;
+
+    [ObservableProperty]
+    private bool _showCodePatchToolbarButton;
+
+    [ObservableProperty]
+    private string _codePatchToolbarButtonText = "Code Patches";
+
+    [ObservableProperty]
+    private string _codePatchHeaderSubtitle = string.Empty;
+
+    [ObservableProperty]
+    private string _codePatchTargetPillText = string.Empty;
+
+    [ObservableProperty]
+    private bool _hasCodePatchTargetPill;
+
+    [ObservableProperty]
+    private bool _hasCodePatchRows;
+
+    [ObservableProperty]
+    private bool _noCodePatchRows;
 
     [ObservableProperty]
     private bool _isReviewScreenVisible;
@@ -135,6 +171,7 @@ public partial class HomePageViewModel : ObservableObject
             _mergeTrackerWired = true;
             ModManagerStateSaver.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
+            CodePatchAuditTracker.UiThreadInvoker = static action => Dispatcher.UIThread.Post(action);
             PendingMergeTracker.StackRecipeEdited += static () => App.DismissMergeSuccessToast();
             PendingMergeTracker.MergeOutputInvalidated += static () => App.DismissMergeSuccessToast();
             TkProfile.StateChanged += static () => {
@@ -145,6 +182,7 @@ public partial class HomePageViewModel : ObservableObject
                 if (HasProfileStackChanged(ModManager.CurrentProfile)) {
                     PendingMergeTracker.Shared.Refresh(trigger: "profile-state-changed");
                     ModReviewTracker.Shared.NotifyChanged();
+                    CodePatchAuditTracker.Shared.Refresh(ModManager.CurrentProfile, trigger: "profile-state-changed");
                 }
             };
             TkOptimizerStore.StateChanged += static () => PendingMergeTracker.Shared.Refresh(trigger: "optimizer-changed");
@@ -154,6 +192,7 @@ public partial class HomePageViewModel : ObservableObject
                     AttachProfileOptionExpansion(ModManager.CurrentProfile);
                     PendingMergeTracker.Shared.Refresh(trigger: "profile-switched");
                     ModReviewTracker.Shared.NotifyChanged();
+                    CodePatchAuditTracker.Shared.Refresh(ModManager.CurrentProfile, trigger: "profile-switched");
                 }
             };
             ModReviewTracker.Shared.PropertyChanged += static (_, e) => {
@@ -164,6 +203,11 @@ public partial class HomePageViewModel : ObservableObject
             ModNotesTracker.Shared.PropertyChanged += static (_, e) => {
                 if (e.PropertyName is nameof(ModNotesTracker.StateGeneration)) {
                     _activeInstance?.ScheduleRefreshReviewScreen();
+                }
+            };
+            CodePatchAuditTracker.Shared.PropertyChanged += static (_, e) => {
+                if (e.PropertyName is nameof(CodePatchAuditTracker.StateGeneration) or nameof(CodePatchAuditTracker.IsInspectorOpen)) {
+                    _activeInstance?.ScheduleRefreshCodePatchInspector();
                 }
             };
             if (Application.Current is { } app) {
@@ -221,7 +265,10 @@ public partial class HomePageViewModel : ObservableObject
         };
         _lastObservedStackKey = ComputeProfileStackKey(ModManager.CurrentProfile);
         PendingMergeTracker.Shared.Refresh(trigger: "home-init");
+        CodePatchAuditTracker.Shared.EnsureTargetBuildProbedAsync();
+        CodePatchAuditTracker.Shared.Refresh(ModManager.CurrentProfile, trigger: "home-init");
         RefreshReviewScreen();
+        RefreshCodePatchInspector();
     }
 
     private static bool HasProfileStackChanged(TkProfile? profile)
@@ -803,9 +850,7 @@ public partial class HomePageViewModel : ObservableObject
             ReviewHeaderSubtitle = string.Empty;
         }
 
-        bool isOpen = hasMods && run is { IsOpen: true, Items.Count: > 0 };
-        IsReviewScreenVisible = isOpen;
-        ShowModDisplayPage = hasMods && !isOpen;
+        UpdatePageVisibility();
 
         bool canShowToolbar = hasMods
             && Config.Shared.EnablePostMergeReviewScreen
@@ -814,6 +859,170 @@ public partial class HomePageViewModel : ObservableObject
         ReviewToolbarButtonText = orderedPending.Count > 0
             ? $"Review ({orderedPending.Count})"
             : "Review";
+    }
+
+    private void UpdatePageVisibility()
+    {
+        var profile = ModManager.CurrentProfile;
+        bool hasMods = profile is { Mods.Count: > 0 };
+        var run = ModReviewStateStore.Shared.GetActiveReviewRunSnapshot();
+        bool codePatchOpen = hasMods && CodePatchAuditTracker.Shared.IsInspectorOpen;
+        bool reviewOpen = hasMods && !codePatchOpen && run is { IsOpen: true, Items.Count: > 0 };
+
+        IsCodePatchInspectorVisible = codePatchOpen;
+        IsReviewScreenVisible = reviewOpen;
+        ShowModDisplayPage = hasMods && !codePatchOpen && !reviewOpen;
+    }
+
+    private void ScheduleRefreshCodePatchInspector()
+    {
+        if (Dispatcher.UIThread.CheckAccess()) {
+            RefreshCodePatchInspector();
+        }
+        else {
+            Dispatcher.UIThread.Post(RefreshCodePatchInspector);
+        }
+    }
+
+    public void RefreshCodePatchInspector()
+    {
+        var profile = ModManager.CurrentProfile;
+        bool hasMods = profile is { Mods.Count: > 0 };
+        var report = CodePatchAuditTracker.Shared.LatestReport;
+
+        var rows = report.OrderedRows
+            .Select(r => new CodePatchListItemViewModel(r, HandleCodePatchRowEnabledChanged))
+            .ToList();
+
+        ReplaceCollection(CodePatchRows, rows);
+        ApplyCodePatchHoverHighlights();
+
+        HasCodePatchRows = rows.Count > 0;
+        NoCodePatchRows = rows.Count == 0;
+        HasUnreviewedCodePatchIssues = hasMods && report.HasUnreviewedIssues;
+        CodePatchBannerText = report.BannerSummaryText;
+
+        HasCodePatchTargetPill = report.TargetBuildKnown;
+        CodePatchTargetPillText = report.TargetBuildKnown
+            ? $"TOTK {report.TargetVersionLabel}"
+            : string.Empty;
+
+        CodePatchHeaderSubtitle = report.TargetBuildKnown
+            ? "Top wins clashes. Unticking skips only that IPS/pchtxt patch; other mod files stay on."
+            : "Game version not detected yet; configure or merge once to check code patches against your game version.";
+
+        ShowCodePatchToolbarButton = hasMods && (report.HasAnyCodePatches || report.HasUnreviewedIssues);
+        CodePatchToolbarButtonText = report.TotalUnreviewedCount > 0
+            ? $"Code Patches ({report.TotalUnreviewedCount})"
+            : "Code Patches";
+
+        UpdatePageVisibility();
+    }
+
+    public void SetHoveredCodePatchRow(CodePatchListItemViewModel? row)
+    {
+        _hoveredCodePatchSourceKey = row?.SourceKey;
+        ApplyCodePatchHoverHighlights();
+    }
+
+    public void ClearHoveredCodePatchRow(CodePatchListItemViewModel? row)
+    {
+        if (row is null || string.Equals(_hoveredCodePatchSourceKey, row.SourceKey, StringComparison.OrdinalIgnoreCase)) {
+            _hoveredCodePatchSourceKey = null;
+            ApplyCodePatchHoverHighlights();
+        }
+    }
+
+    private void ApplyCodePatchHoverHighlights()
+    {
+        HashSet<string>? affected = null;
+        if (!string.IsNullOrEmpty(_hoveredCodePatchSourceKey)) {
+            var sourceRow = CodePatchRows.FirstOrDefault(r =>
+                string.Equals(r.SourceKey, _hoveredCodePatchSourceKey, StringComparison.OrdinalIgnoreCase));
+            if (sourceRow is not null && sourceRow.AffectedLowerSourceKeys.Count > 0) {
+                affected = new HashSet<string>(sourceRow.AffectedLowerSourceKeys, StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        foreach (var item in CodePatchRows) {
+            item.IsHighlightedByHover = affected is not null && affected.Contains(item.SourceKey);
+        }
+    }
+
+    private void HandleCodePatchRowEnabledChanged(CodePatchListItemViewModel item, bool enabled)
+    {
+        _hoveredCodePatchSourceKey = null;
+        CodePatchAuditTracker.Shared.SetPatchEnabled(ModManager.CurrentProfile, item.SourceKey, enabled);
+    }
+
+    [RelayCommand]
+    private void OpenCodePatchInspector()
+    {
+        CodePatchAuditTracker.Shared.OpenInspector();
+    }
+
+    [RelayCommand]
+    private void CloseCodePatchInspector()
+    {
+        _hoveredCodePatchSourceKey = null;
+        CodePatchAuditTracker.Shared.CloseInspector();
+    }
+
+    [RelayCommand]
+    private void ExecuteCodePatchRowAction(CodePatchListItemViewModel? item)
+    {
+        if (item is null) {
+            return;
+        }
+
+        var row = item.Row;
+        if (row.Kind == CodePatchRowKind.VersionSkip && row.VersionSkip is { } skip) {
+            CodePatchAuditTracker.Shared.SetVersionSkipIgnored(skip, ignored: !skip.IsAcknowledged);
+            return;
+        }
+
+        if (row.Kind == CodePatchRowKind.Empty && row.EmptyPatch is { } empty) {
+            CodePatchAuditTracker.Shared.SetEmptyPatchIgnored(empty, ignored: !empty.IsAcknowledged);
+            return;
+        }
+
+        if (row.HasDifferingClash) {
+            bool markExpected = row.HasUnreviewedClash;
+            CodePatchAuditTracker.Shared.SetOverlapsExpected(row.DifferingOverlapsFromHigher, expected: markExpected);
+        }
+    }
+
+    [RelayCommand]
+    private void OpenCodePatchRowMod(CodePatchListItemViewModel? item)
+    {
+        if (item is not null) {
+            SelectCodePatchSource(item.Row.Source);
+        }
+    }
+
+    private void SelectCodePatchSource(CodePatchSourceRef source)
+    {
+        if (source.IsTkmmBuiltin || source.ModId is not { } modId) {
+            return;
+        }
+
+        var profile = ModManager.CurrentProfile;
+        var pm = profile?.Mods.FirstOrDefault(m => m.Mod.Id == modId);
+        if (profile is null || pm is null) {
+            return;
+        }
+
+        profile.Selected = pm;
+        if (source.OptionId.HasValue && pm.Mod.OptionGroups.Count > 0) {
+            pm.IsEditingOptions = true;
+        }
+
+        if (ModReviewStateStore.Shared.IsReviewScreenOpen) {
+            ReviewTracker.SetReviewScreenOpen(false);
+        }
+
+        _hoveredCodePatchSourceKey = null;
+        CodePatchAuditTracker.Shared.CloseInspector();
     }
 
     private static void ReplaceCollection<T>(ObservableCollection<T> target, IList<T> items)
@@ -858,6 +1067,7 @@ public partial class HomePageViewModel : ObservableObject
     private void OpenReviewScreen()
     {
         if (ModReviewStateStore.Shared.HasActiveReviewRun) {
+            CodePatchAuditTracker.Shared.CloseInspector();
             ReviewTracker.SetReviewScreenOpen(true);
         }
     }

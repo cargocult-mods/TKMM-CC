@@ -70,6 +70,7 @@ public sealed class External7zModReader(
                 _systemProvider.GetSystemSource(context.Id.ToString())
             );
             var changelog = await builder.BuildAsync(ct);
+            ExefsPatchParser.RepairChangelogFromFolder(changelog, root);
 
             return new TkMod {
                 Id = context.Id,

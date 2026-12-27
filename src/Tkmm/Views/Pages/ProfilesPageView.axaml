@@ -73,7 +73,7 @@
                   Margin="0,10,0,0"
                   RowDefinitions="*,Auto">
                 <ListBox Name="ProfileListBox"
-                         Classes="ModDragDropListBox"
+                         Classes="ModDragDropListBox HasDragGrip"
                          behaviors:ModListDragDropBehavior.Mode="ProfileCrossList"
                          DragDrop.AllowDrop="True"
                          ItemsSource="{Binding ModManager.CurrentProfile.Mods}"
@@ -81,12 +81,12 @@
                          SelectionMode="AlwaysSelected">
                     <ListBox.ItemTemplate>
                         <DataTemplate DataType="{x:Type tk:TkProfileMod}">
-                            <Grid Background="Transparent" ColumnDefinitions="14,*,Auto">
+                            <Grid Background="Transparent" ColumnDefinitions="12,*,Auto">
                                 <Border Grid.Column="0"
                                         Classes="mod-drag-grip"
                                         VerticalAlignment="Stretch"
                                         HorizontalAlignment="Stretch"
-                                        Padding="0,0,4,0"
+                                        Padding="0,0,2,0"
                                         ToolTip.Tip="Drag to reorder">
                                     <Canvas Width="6"
                                             Height="11"

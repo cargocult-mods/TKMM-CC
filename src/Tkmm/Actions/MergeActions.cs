@@ -309,7 +309,15 @@ public sealed partial class MergeActions : GuardedActionGroup<MergeActions>
             return;
         }
 
+        CodePatchAuditTracker.Shared.CloseInspector();
         ModReviewTracker.Shared.SetReviewScreenOpen(true);
+        PageManager.Shared.Focus(Page.Home);
+    }
+
+    [RelayCommand]
+    public void OpenCodePatches()
+    {
+        CodePatchAuditTracker.Shared.OpenInspector();
         PageManager.Shared.Focus(Page.Home);
     }
 

@@ -297,10 +297,14 @@ public sealed partial class MergeStateStore
         bool mergeAllMalsLocales,
         string gameLanguage,
         bool useRomfsLiteEx,
-        string optimizerSignature)
+        string optimizerSignature,
+        string disabledCodePatchesSignature = "")
     {
         bool effectiveDebug = enablePinwick && enablePinwickDebug;
-        return $"pinwick={enablePinwick};debug={effectiveDebug};allLocales={mergeAllMalsLocales};lang={gameLanguage};romfslite={useRomfsLiteEx};opt={optimizerSignature}";
+        var baseSig = $"pinwick={enablePinwick};debug={effectiveDebug};allLocales={mergeAllMalsLocales};lang={gameLanguage};romfslite={useRomfsLiteEx};opt={optimizerSignature}";
+        return string.IsNullOrEmpty(disabledCodePatchesSignature)
+            ? baseSig
+            : $"{baseSig};disabledCodePatches={disabledCodePatchesSignature}";
     }
 
     public static string ComputeEffectiveSettingsSignature(TkProfile profile)
@@ -308,13 +312,15 @@ public sealed partial class MergeStateStore
         var cfg = Config.Shared;
         bool useRomfsLiteEx = TKMM.ShouldUseRomfsLiteEx(profile);
         string optSig = TkOptimizerStore.GetProfileSignature(profile);
+        string disabledCodePatchesSig = CodePatchStateStore.Shared.GetDisabledPatchesSignature(profile, TkOptimizerService.GetStaticId());
         return FormatEffectiveSettingsSignature(
             cfg.EnablePinwick,
             cfg.EnablePinwickDebug,
             cfg.MergeAllMalsLocales,
             cfg.GameLanguage,
             useRomfsLiteEx,
-            optSig);
+            optSig,
+            disabledCodePatchesSig);
     }
 
     public void InvalidateOutput(string? mergeOutputFolder = null)

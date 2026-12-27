@@ -39,6 +39,12 @@ public sealed class ToolsMenuModel
     {
         return MergeActions.Instance.OpenPlaytestReview();
     }
+
+    [TkMenu(TkLocale.Menu_ToolsOpenCodePatches, TkLocale.Menu_Tools, Icon = "fa-solid fa-microchip")]
+    public static void OpenCodePatches()
+    {
+        MergeActions.Instance.OpenCodePatches();
+    }
 #endif
     
     [TkMenu(TkLocale.Menu_ToolsEmptyMergeOutput, TkLocale.Menu_Tools, InputGesture = "Alt + Delete", Icon = "fa-solid fa-trash-xmark")]
