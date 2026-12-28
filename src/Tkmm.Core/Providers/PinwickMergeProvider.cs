@@ -826,11 +826,30 @@ public static partial class PinwickMergeProvider
         // Single standalone spoken line per lead: prefer "spoken", else "note", else legacy "crumb".
         // Using the same standalone line for both Tell me everything and Let me choose prevents
         // continuation-pronoun bugs where a second line assumes the first was already spoken.
+        // If a legacy manifest has a truncated "note" (missing terminal punctuation, e.g. BAT_BENCH)
+        // alongside a complete standalone "crumb", fall back to the complete "crumb" instead of
+        // cutting off mid-sentence.
         string[]? spoken = TryGetOptionalStringArray(el, "spoken", $"{source}:{id}:spoken");
         string[]? noteRaw = TryGetOptionalStringArray(el, "note", $"{source}:{id}:note");
         string[]? crumbRaw = TryGetOptionalStringArray(el, "crumb", $"{source}:{id}:crumb");
-        string[] spokenLines = spoken ?? noteRaw ?? crumbRaw
-            ?? throw new InvalidDataException($"{source}:{id}: 'spoken' (or 'note') must be a non-empty array of strings");
+        string[] spokenLines;
+        if (spoken is not null) {
+            spokenLines = spoken;
+        }
+        else if (noteRaw is not null) {
+            spokenLines = (!EndsWithSentencePunctuation(noteRaw)
+                && crumbRaw is not null
+                && EndsWithSentencePunctuation(crumbRaw)
+                && !StartsWithDanglingContinuation(crumbRaw))
+                ? crumbRaw
+                : noteRaw;
+        }
+        else if (crumbRaw is not null) {
+            spokenLines = crumbRaw;
+        }
+        else {
+            throw new InvalidDataException($"{source}:{id}: 'spoken' (or 'note') must be a non-empty array of strings");
+        }
         ValidateBoxLines(spokenLines, $"{source}:{id}:spoken");
 
         var journal = GetRequiredString(el, "journal", source);
@@ -1038,6 +1057,44 @@ public static partial class PinwickMergeProvider
         var s = v.GetString();
         return string.IsNullOrWhiteSpace(s) ? null : s;
     }
+
+    private static bool EndsWithSentencePunctuation(string[] lines)
+    {
+        for (int i = lines.Length - 1; i >= 0; i--) {
+            var cleaned = MarkupStripRegex().Replace(lines[i], string.Empty).Trim();
+            cleaned = cleaned.TrimEnd('"', '\'', '\u201d', '\u2019', ')', ']').TrimEnd();
+            if (cleaned.Length == 0) {
+                continue;
+            }
+            char last = cleaned[^1];
+            return last is '.' or '!' or '?' or '\u2026';
+        }
+        return false;
+    }
+
+    private static bool StartsWithDanglingContinuation(string[] lines)
+    {
+        foreach (var line in lines) {
+            var cleaned = MarkupStripRegex().Replace(line, string.Empty).TrimStart(' ', '\t', '"', '\'', '\u201c', '\u2018');
+            if (cleaned.Length == 0) {
+                continue;
+            }
+            if (IdiomaticRumorOpenerRegex().IsMatch(cleaned)) {
+                return false;
+            }
+            return DanglingContinuationRegex().IsMatch(cleaned);
+        }
+        return false;
+    }
+
+    [GeneratedRegex(@"\{[^}]*\}|\*")]
+    private static partial Regex MarkupStripRegex();
+
+    [GeneratedRegex(@"^(?:they\s+(?:say|tell|claim|swear|whisper|call)\b|it(?:'s|\s+is)\s+(?:said|rumored|rumoured)\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex IdiomaticRumorOpenerRegex();
+
+    [GeneratedRegex(@"^(?:(?:it|it's|its|they|they're|their|he|he's|she|she's|his|her|him|them)\b|(?:this|that)\s+one\b|(?:follow|check|find|see|ask|tell|meet|join|help|watch|track|bring|take|give|show)\s+(?:it|them|their|his|her|its|him)\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex DanglingContinuationRegex();
 
     private static string? GetOptionalStringOrNumber(JsonElement el, string prop)
     {
