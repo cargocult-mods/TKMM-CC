@@ -2359,8 +2359,9 @@ public static partial class PinwickMergeProvider
     private static byte[] PatchGreetingFlowWithDebug(byte[] rawOrCompressedFlow, ITkRom tkRom)
     {
         int dictId = 1;
+        bool wasCompressed = TkZstd.IsCompressed(rawOrCompressedFlow);
         byte[] raw;
-        if (TkZstd.IsCompressed(rawOrCompressedFlow)) {
+        if (wasCompressed) {
             raw = tkRom.Zstd.Decompress(rawOrCompressedFlow, out dictId);
             if (dictId <= 0) {
                 dictId = 1;
@@ -2437,16 +2438,11 @@ public static partial class PinwickMergeProvider
         }
 
         byte[] updatedBin = bfev.ToBinary();
+        if (!wasCompressed) {
+            return updatedBin;
+        }
         using var compressed = tkRom.Zstd.Compress(updatedBin, zsDictionaryId: dictId);
         return compressed.Span.ToArray();
-    }
-
-    private static bool HasCustomGreetingFlowOverride(string? pinwickRootDir)
-    {
-        if (string.IsNullOrWhiteSpace(pinwickRootDir)) return false;
-        var dir = Path.Combine(pinwickRootDir, "romfs", "Event", "EventFlow");
-        return File.Exists(Path.Combine(dir, "Npc_CC_HO_Cartographer.bfevfl"))
-            || File.Exists(Path.Combine(dir, "Npc_CC_HO_Cartographer.bfevfl.zs"));
     }
 
     private static TkChangelog BuildPinwickChangelog(List<CompiledLead> leads, string[] locales, ITkRom tkRom, string? pinwickRootDir = null, bool enableDebug = false)
@@ -2466,9 +2462,10 @@ public static partial class PinwickMergeProvider
             TkFileAttributes.HasZsExtension,
             zsDictionaryId: -1));
 
-        // 1b. When Debug is enabled and at least one active lead has debug flags, offer DEBUG directly in Pinwick's first menu
+        // 1b. When Debug is enabled and at least one active lead has debug flags, offer DEBUG directly in Pinwick's first menu.
+        //     Works for both embedded PinwickShell.zip and live pinwick/romfs/ copies (PatchGreetingFlowWithDebug only patches
+        //     the stock 3-choice greeting template and leaves custom greeting flows untouched).
         if (hasAnyDebug
-            && !HasCustomGreetingFlowOverride(pinwickRootDir)
             && files.TryGetValue("romfs/Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl", out var greetFlowBytes)) {
             files["romfs/Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl"] = PatchGreetingFlowWithDebug(greetFlowBytes, tkRom);
         }
