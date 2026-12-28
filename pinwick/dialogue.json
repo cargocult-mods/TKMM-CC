@@ -4,6 +4,7 @@
     "0100": "Show me your notes.",
     "0101": "Who tells you these?",
     "0102": "Never mind.",
+    "0103": "DEBUG",
     "Talk_Again": [
       "{Normal:QuestionNormal}Did I miss a spot?"
     ],
@@ -96,7 +97,7 @@
     "915": "That's enough for now.",
     "916": "Next page...",
     "917": "Next flags...",
-    "918": "Other mods.",
+    "918": "Back.",
     "919": "Exit."
   },
   "sheets": {

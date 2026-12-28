@@ -60,6 +60,7 @@ public sealed class ModReviewStateData
     public Dictionary<string, string> StartedOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningModVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public Dictionary<string, string> ProvenWarningOptionVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> PlayedPinwickLeads { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public ActiveReviewRunData? ActiveReviewRun { get; set; }
 }
 
@@ -264,10 +265,12 @@ public sealed partial class ModReviewStateStore
             if (played) {
                 _data.PlayedModVersions[key] = ver;
                 _data.StartedModVersions.Remove(key);
+                RecordPlayedPinwickLeadsUnsafe(mod, option: null);
             }
             else {
                 _data.PlayedModVersions.Remove(key);
                 _data.StartedModVersions.Remove(key);
+                ClearPlayedPinwickLeadsUnsafe(mod.Id, optionId: null);
             }
             SaveUnsafe();
         }
@@ -281,10 +284,12 @@ public sealed partial class ModReviewStateStore
             if (played) {
                 _data.PlayedOptionVersions[key] = ver;
                 _data.StartedOptionVersions.Remove(key);
+                RecordPlayedPinwickLeadsUnsafe(mod, option);
             }
             else {
                 _data.PlayedOptionVersions.Remove(key);
                 _data.StartedOptionVersions.Remove(key);
+                ClearPlayedPinwickLeadsUnsafe(mod.Id, option.Id);
             }
             SaveUnsafe();
         }
@@ -296,8 +301,13 @@ public sealed partial class ModReviewStateStore
         var ver = GetModVersionKey(mod);
         lock (SyncLock) {
             if (started) {
+                bool wasCurrentPlayed = _data.PlayedModVersions.TryGetValue(key, out var prevVer)
+                    && string.Equals(prevVer, ver, StringComparison.OrdinalIgnoreCase);
                 _data.StartedModVersions[key] = ver;
                 _data.PlayedModVersions.Remove(key);
+                if (wasCurrentPlayed) {
+                    ClearPlayedPinwickLeadsUnsafe(mod.Id, optionId: null);
+                }
             }
             else {
                 _data.StartedModVersions.Remove(key);
@@ -312,8 +322,13 @@ public sealed partial class ModReviewStateStore
         var ver = GetOptionVersionKey(mod, option);
         lock (SyncLock) {
             if (started) {
+                bool wasCurrentPlayed = _data.PlayedOptionVersions.TryGetValue(key, out var prevVer)
+                    && string.Equals(prevVer, ver, StringComparison.OrdinalIgnoreCase);
                 _data.StartedOptionVersions[key] = ver;
                 _data.PlayedOptionVersions.Remove(key);
+                if (wasCurrentPlayed) {
+                    ClearPlayedPinwickLeadsUnsafe(mod.Id, option.Id);
+                }
             }
             else {
                 _data.StartedOptionVersions.Remove(key);
@@ -332,21 +347,25 @@ public sealed partial class ModReviewStateStore
             if (played) {
                 _data.PlayedModVersions[modKey] = modVer;
                 _data.StartedModVersions.Remove(modKey);
+                RecordPlayedPinwickLeadsUnsafe(mod, option: null);
                 foreach (var opt in EnumerateSelectedOptions(profileMod)) {
                     var optKey = opt.Id.ToString();
                     _data.PlayedOptionVersions[optKey] = GetOptionVersionKey(mod, opt);
                     _data.StartedOptionVersions.Remove(optKey);
+                    RecordPlayedPinwickLeadsUnsafe(mod, opt);
                 }
             }
             else {
                 _data.PlayedModVersions.Remove(modKey);
                 _data.StartedModVersions.Remove(modKey);
+                ClearPlayedPinwickLeadsUnsafe(mod.Id, optionId: null);
                 var selected = EnumerateSelectedOptions(profileMod).ToList();
                 if (selected.Count > 0) {
                     foreach (var opt in selected) {
                         var optKey = opt.Id.ToString();
                         _data.PlayedOptionVersions.Remove(optKey);
                         _data.StartedOptionVersions.Remove(optKey);
+                        ClearPlayedPinwickLeadsUnsafe(mod.Id, opt.Id);
                     }
                 }
                 else {
@@ -355,6 +374,7 @@ public sealed partial class ModReviewStateStore
                             var optKey = opt.Id.ToString();
                             _data.PlayedOptionVersions.Remove(optKey);
                             _data.StartedOptionVersions.Remove(optKey);
+                            ClearPlayedPinwickLeadsUnsafe(mod.Id, opt.Id);
                         }
                     }
                 }
@@ -374,14 +394,25 @@ public sealed partial class ModReviewStateStore
             var selected = EnumerateSelectedOptions(profileMod).ToList();
             if (started) {
                 if (HasRootPayload(mod)) {
+                    bool wasCurrentModPlayed = _data.PlayedModVersions.TryGetValue(modKey, out var prevModVer)
+                        && string.Equals(prevModVer, modVer, StringComparison.OrdinalIgnoreCase);
                     _data.StartedModVersions[modKey] = modVer;
                     _data.PlayedModVersions.Remove(modKey);
+                    if (wasCurrentModPlayed) {
+                        ClearPlayedPinwickLeadsUnsafe(mod.Id, optionId: null);
+                    }
                 }
 
                 foreach (var opt in selected) {
                     var optKey = opt.Id.ToString();
-                    _data.StartedOptionVersions[optKey] = GetOptionVersionKey(mod, opt);
+                    var optVer = GetOptionVersionKey(mod, opt);
+                    bool wasCurrentOptPlayed = _data.PlayedOptionVersions.TryGetValue(optKey, out var prevOptVer)
+                        && string.Equals(prevOptVer, optVer, StringComparison.OrdinalIgnoreCase);
+                    _data.StartedOptionVersions[optKey] = optVer;
                     _data.PlayedOptionVersions.Remove(optKey);
+                    if (wasCurrentOptPlayed) {
+                        ClearPlayedPinwickLeadsUnsafe(mod.Id, opt.Id);
+                    }
                 }
             }
             else {
@@ -392,6 +423,91 @@ public sealed partial class ModReviewStateStore
             }
 
             SaveUnsafe();
+        }
+    }
+
+    public static string GetPinwickLeadKey(Ulid modId, Ulid? optionId, string leadId)
+        => $"{modId}|{(optionId.HasValue ? optionId.Value.ToString() : "root")}|{leadId}";
+
+    /// <summary>
+    /// Resolves whether a specific Pinwick lead should appear in Pinwick's "latest reports"
+    /// or "older leads" bucket. Tracks freshness per lead fingerprint so updating one part of a
+    /// mod/option does not pull already-signed-off sibling leads back to the top, while cleanly
+    /// seeding already-played mods/options on first upgrade so existing seen leads do not flood.
+    /// </summary>
+    public bool ResolvePinwickLeadIsFresh(
+        TkMod mod,
+        TkModOption? option,
+        string leadId,
+        string leadFingerprint,
+        bool parentPlayed,
+        out bool stateChanged)
+    {
+        var key = GetPinwickLeadKey(mod.Id, option?.Id, leadId);
+        lock (SyncLock) {
+            if (_data.PlayedPinwickLeads.TryGetValue(key, out var savedFp)) {
+                if (string.Equals(savedFp, leadFingerprint, StringComparison.OrdinalIgnoreCase)) {
+                    stateChanged = false;
+                    return false;
+                }
+
+                if (parentPlayed) {
+                    _data.PlayedPinwickLeads[key] = leadFingerprint;
+                    stateChanged = true;
+                    return false;
+                }
+
+                stateChanged = false;
+                return true;
+            }
+
+            if (parentPlayed) {
+                // One-time migration for already-played mods/options: seed current lead fingerprint
+                // silently so upgrading to per-lead tracking does not flood older leads back as new.
+                _data.PlayedPinwickLeads[key] = leadFingerprint;
+                stateChanged = true;
+                return false;
+            }
+
+            stateChanged = false;
+            return true;
+        }
+    }
+
+    public void SaveIfDirty(bool dirty)
+    {
+        if (!dirty) {
+            return;
+        }
+
+        lock (SyncLock) {
+            SaveUnsafe();
+        }
+    }
+
+    private void RecordPlayedPinwickLeadsUnsafe(TkMod mod, TkModOption? option)
+    {
+        var cl = option is not null ? option.Changelog : mod.Changelog;
+        var leads = Providers.PinwickMergeProvider.CollectLeadFingerprints(cl);
+        foreach (var (leadId, fp) in leads) {
+            _data.PlayedPinwickLeads[GetPinwickLeadKey(mod.Id, option?.Id, leadId)] = fp;
+        }
+    }
+
+    private void ClearPlayedPinwickLeadsUnsafe(Ulid modId, Ulid? optionId)
+    {
+        var prefix = $"{modId}|{(optionId.HasValue ? optionId.Value.ToString() : "root")}|";
+        List<string>? toRemove = null;
+        foreach (var k in _data.PlayedPinwickLeads.Keys) {
+            if (k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) {
+                toRemove ??= [];
+                toRemove.Add(k);
+            }
+        }
+        if (toRemove is not null) {
+            foreach (var k in toRemove) {
+                _data.PlayedPinwickLeads.Remove(k);
+            }
         }
     }
 

@@ -108,6 +108,7 @@ public static partial class PinwickMergeProvider
         public string? ChallengeId { get; init; }
         public string? Title { get; init; }
         public string? LeadTitle { get; init; }
+        public string? LeadVersion { get; init; }
         public List<string> ClearFlags { get; init; } = [];
         public bool ClearRequireAll { get; init; }
         public bool KeepOpen { get; init; }
@@ -307,6 +308,27 @@ public static partial class PinwickMergeProvider
         List<(ManifestEntry Entry, List<TkChangelog> Changelogs, string SourceLabel, bool IsFresh)> discovered = [];
         HashSet<string> seenIds = new(StringComparer.Ordinal);
         HashSet<(Ulid ModId, Ulid? OptionId)> embeddedOwners = [];
+        bool reviewStateDirty = false;
+
+        bool ResolveLeadFreshness(TkProfileMod pm, TkModOption? opt, ManifestEntry entry)
+        {
+            if (reviewState is null) {
+                return true;
+            }
+
+            bool parentPlayed = opt is not null
+                ? reviewState.IsOptionPlayed(pm.Mod, opt)
+                : (Services.ModReviewStateStore.HasRootPayload(pm.Mod)
+                    ? reviewState.IsModPlayed(pm.Mod)
+                    : !reviewState.IsModUnplayedForPinwick(pm));
+
+            var fp = ComputeLeadFingerprint(entry);
+            bool fresh = reviewState.ResolvePinwickLeadIsFresh(pm.Mod, opt, entry.Id, fp, parentPlayed, out var changed);
+            if (changed) {
+                reviewStateDirty = true;
+            }
+            return fresh;
+        }
 
         void CollectExternalManifests(List<string> folders, bool isFallbackSidecar)
         {
@@ -337,11 +359,7 @@ public static partial class PinwickMergeProvider
                                 continue;
                             }
 
-                            bool isFresh = reviewState is null
-                                || (matchedOpt is not null
-                                    ? !reviewState.IsOptionPlayed(pm.Mod, matchedOpt)
-                                    : reviewState.IsModUnplayedForPinwick(pm));
-
+                            bool isFresh = ResolveLeadFreshness(pm, matchedOpt, entry);
                             seenIds.Add(entry.Id);
                             discovered.Add((entry, changelogs, pm.Mod.Name, isFresh));
                         }
@@ -370,19 +388,13 @@ public static partial class PinwickMergeProvider
                     using var stream = src.OpenRead("extras/pinwick.json");
                     using var reader = new StreamReader(stream, Encoding.UTF8);
                     var rawText = reader.ReadToEnd();
-                    bool isFresh = reviewState is null
-                        || (opt is not null
-                            ? !reviewState.IsOptionPlayed(pm.Mod, opt)
-                            : (Services.ModReviewStateStore.HasRootPayload(pm.Mod)
-                                ? !reviewState.IsModPlayed(pm.Mod)
-                                : reviewState.IsModUnplayedForPinwick(pm)));
-
                     var parsed = ParseManifestPayload(rawText, $"{pm.Mod.Name}::extras/pinwick.json");
                     if (parsed.Count > 0) {
                         embeddedOwners.Add((pm.Mod.Id, opt?.Id));
                     }
                     foreach (var entry in parsed) {
                         if (seenIds.Add(entry.Id)) {
+                            bool isFresh = ResolveLeadFreshness(pm, opt, entry);
                             discovered.Add((entry, allModChangelogs, pm.Mod.Name, isFresh));
                         }
                     }
@@ -396,6 +408,7 @@ public static partial class PinwickMergeProvider
         // 3. Fallback sidecars last (pinwick/sidecars/*.json and legacy pinwick-sidecars/*.json):
         //    used only for older mods/options that do not embed their own extras/pinwick.json.
         CollectExternalManifests(sidecarFolders, isFallbackSidecar: true);
+        reviewState?.SaveIfDirty(reviewStateDirty);
 
         List<CompiledLead> leads = [];
         foreach (var (entry, changelogs, sourceLabel, isFresh) in discovered) {
@@ -810,11 +823,15 @@ public static partial class PinwickMergeProvider
         }
         EnsureDiegetic(label, $"{source}:{id}:label");
 
-        var note = GetRequiredStringArray(el, "note", $"{source}:{id}:note");
-        ValidateBoxLines(note, $"{source}:{id}:note");
-
-        var crumb = GetRequiredStringArray(el, "crumb", $"{source}:{id}:crumb");
-        ValidateBoxLines(crumb, $"{source}:{id}:crumb");
+        // Single standalone spoken line per lead: prefer "spoken", else "note", else legacy "crumb".
+        // Using the same standalone line for both Tell me everything and Let me choose prevents
+        // continuation-pronoun bugs where a second line assumes the first was already spoken.
+        string[]? spoken = TryGetOptionalStringArray(el, "spoken", $"{source}:{id}:spoken");
+        string[]? noteRaw = TryGetOptionalStringArray(el, "note", $"{source}:{id}:note");
+        string[]? crumbRaw = TryGetOptionalStringArray(el, "crumb", $"{source}:{id}:crumb");
+        string[] spokenLines = spoken ?? noteRaw ?? crumbRaw
+            ?? throw new InvalidDataException($"{source}:{id}: 'spoken' (or 'note') must be a non-empty array of strings");
+        ValidateBoxLines(spokenLines, $"{source}:{id}:spoken");
 
         var journal = GetRequiredString(el, "journal", source);
         ValidateJournal(journal, $"{source}:{id}:journal");
@@ -822,6 +839,7 @@ public static partial class PinwickMergeProvider
         var challengeId = GetOptionalString(el, "challenge_id");
         var title = GetOptionalString(el, "title");
         var leadTitle = GetOptionalString(el, "lead_title");
+        var leadVersion = GetOptionalStringOrNumber(el, "lead_version");
         if (challengeId is null && title is null && leadTitle is null) {
             throw new InvalidDataException($"{source} ({id}): title or lead_title is required when challenge_id is absent");
         }
@@ -856,12 +874,13 @@ public static partial class PinwickMergeProvider
             HasPinAnchors = hasPinAnchors,
             LayerOverride = layerOverride,
             Label = label,
-            Note = note,
-            Crumb = crumb,
+            Note = spokenLines,
+            Crumb = spokenLines,
             Journal = journal,
             ChallengeId = challengeId,
             Title = title,
             LeadTitle = leadTitle,
+            LeadVersion = leadVersion,
             ClearFlags = clearFlags,
             ClearRequireAll = clearRequireAll,
             KeepOpen = keepOpen,
@@ -869,6 +888,47 @@ public static partial class PinwickMergeProvider
             MatchMod = GetOptionalString(el, "match_mod"),
             ModZip = GetOptionalString(el, "mod_zip")
         };
+    }
+
+    private static string ComputeLeadFingerprint(ManifestEntry entry)
+    {
+        var sb = new StringBuilder();
+        sb.Append(entry.Id).Append('|');
+        sb.Append(entry.LeadTitle ?? entry.Title ?? entry.ChallengeId ?? string.Empty).Append('|');
+        sb.Append(entry.LeadVersion ?? string.Empty).Append('|');
+        foreach (var line in entry.Note) {
+            sb.Append(line.Trim()).Append('\n');
+        }
+        sb.Append('|');
+        foreach (var (x, y, z) in entry.Pins) {
+            sb.Append(MathF.Round(x, 1).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(MathF.Round(y, 1).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+              .Append(MathF.Round(z, 1).ToString("F1", System.Globalization.CultureInfo.InvariantCulture)).Append(';');
+        }
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString()));
+        return Convert.ToHexString(hash)[..16].ToLowerInvariant();
+    }
+
+    public static IReadOnlyList<(string LeadId, string Fingerprint)> CollectLeadFingerprints(TkChangelog? changelog)
+    {
+        if (changelog?.Source is not { } src || !src.Exists("extras/pinwick.json")) {
+            return [];
+        }
+
+        try {
+            using var stream = src.OpenRead("extras/pinwick.json");
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var rawText = reader.ReadToEnd();
+            var parsed = ParseManifestPayload(rawText, "extras/pinwick.json");
+            List<(string, string)> result = new(parsed.Count);
+            foreach (var entry in parsed) {
+                result.Add((entry.Id, ComputeLeadFingerprint(entry)));
+            }
+            return result;
+        }
+        catch {
+            return [];
+        }
     }
 
     private static List<DebugFlagSpec> ParseDebugFlags(JsonElement el, string where)
@@ -977,6 +1037,40 @@ public static partial class PinwickMergeProvider
         }
         var s = v.GetString();
         return string.IsNullOrWhiteSpace(s) ? null : s;
+    }
+
+    private static string? GetOptionalStringOrNumber(JsonElement el, string prop)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind == JsonValueKind.Null) {
+            return null;
+        }
+        if (v.ValueKind == JsonValueKind.String) {
+            var s = v.GetString()?.Trim();
+            return string.IsNullOrWhiteSpace(s) ? null : s;
+        }
+        if (v.ValueKind == JsonValueKind.Number) {
+            return v.GetRawText();
+        }
+        return null;
+    }
+
+    private static string[]? TryGetOptionalStringArray(JsonElement el, string prop, string where)
+    {
+        if (!el.TryGetProperty(prop, out var v) || v.ValueKind == JsonValueKind.Null) {
+            return null;
+        }
+        if (v.ValueKind != JsonValueKind.Array || v.GetArrayLength() == 0) {
+            throw new InvalidDataException($"{where}: must be a non-empty array of strings");
+        }
+        var arr = new string[v.GetArrayLength()];
+        int i = 0;
+        foreach (var item in v.EnumerateArray()) {
+            if (item.ValueKind != JsonValueKind.String) {
+                throw new InvalidDataException($"{where}[{i}]: must be a string");
+            }
+            arr[i++] = item.GetString()!;
+        }
+        return arr;
     }
 
     private static string[] GetRequiredStringArray(JsonElement el, string prop, string where)
@@ -1142,37 +1236,9 @@ public static partial class PinwickMergeProvider
         static List<CompiledLead> OrderFreshFirst(List<CompiledLead> list)
             => [.. list.Where(static l => l.IsFresh), .. list.Where(static l => !l.IsFresh)];
 
-        if (leads.Count <= AutoCollapseMax) {
-            var (lbl, intro) = ResolveSheet("All");
-            return [new SheetGroup("All", lbl, intro, OrderFreshFirst(leads))];
-        }
-
-        var buckets = new Dictionary<string, List<CompiledLead>>(StringComparer.Ordinal) {
-            ["Above"] = [],
-            ["Below"] = [],
-            ["Benches"] = []
-        };
-
-        foreach (var lead in leads) {
-            if (lead.Kind == "test-bench") {
-                buckets["Benches"].Add(lead);
-            }
-            else if (lead.Layer == "depths") {
-                buckets["Below"].Add(lead);
-            }
-            else {
-                buckets["Above"].Add(lead);
-            }
-        }
-
-        List<SheetGroup> sheets = [];
-        foreach (var key in new[] { "Above", "Below", "Benches" }) {
-            if (buckets[key].Count > 0) {
-                var (lbl, intro) = ResolveSheet(key);
-                sheets.Add(new SheetGroup(key, lbl, intro, OrderFreshFirst(buckets[key])));
-            }
-        }
-        return sheets;
+        // Flat group-free deck: fresh/unplayed leads first before the break, then older leads.
+        var (lbl, intro) = ResolveSheet("All");
+        return [new SheetGroup("All", lbl, intro, OrderFreshFirst(leads))];
     }
 
     private static List<List<CompiledLead>> Paginate(List<CompiledLead> items)
@@ -1465,26 +1531,25 @@ public static partial class PinwickMergeProvider
             return SetBool(MarkedFlag(key), false, rbIdx);
         }
 
-        // Vanilla Npc_Kakariko014 sequential pattern: fire non-blocking Challenge UI banner,
-        // then open Crumb_<key> immediately underneath with interactive choices:
-        //   0 (default, A): "Got it!" -> keeps lead in log and advances to nextIdx
-        //   1 (optional):   "DEBUG"   -> opens this lead's flag menu and returns to this clue's choices
-        //   last (B):       "Not this one." -> silently scrubs lead from log + unmarks, then advances to nextIdx
+        // Quiet add on "Got it!" (Pinwick v10): show Crumb_<key> FIRST with zero log mutation or HUD banner.
+        //   0 (default, A): "Got it!"       -> sets Marked flag and quietly adds lead to Side Quests (showUi: false), then advances
+        //   1 (optional):   "DEBUG"         -> opens this lead's flag menu and returns to this clue without adding it yet
+        //   last (B):       "Not this one." -> skips straight to nextIdx (zero log write, zero rollback, zero popup)
         public short MarkWithCrumbChoices(string key, short nextIdx, Func<short, short>? buildDebugSubmenu = null)
         {
-            short scrubIdx = SilentScrub(key, nextIdx);
+            short progIdx = Progress(key, "Lead", nextIdx, showUi: false);
+            short quietAddIdx = SetBool(MarkedFlag(key), true, progIdx);
             short askIdx;
             if (buildDebugSubmenu is not null) {
                 askIdx = Ask($"Crumb_{key}", [910, 911, 913], choiceCancelNo: 0);
                 short dbgIdx = buildDebugSubmenu(askIdx);
-                Menu(askIdx, [nextIdx, dbgIdx, scrubIdx]);
+                Menu(askIdx, [quietAddIdx, dbgIdx, nextIdx]);
             }
             else {
                 askIdx = Ask($"Crumb_{key}", [910, 913], choiceCancelNo: 0);
-                Menu(askIdx, [nextIdx, scrubIdx]);
+                Menu(askIdx, [quietAddIdx, nextIdx]);
             }
-            short progIdx = Progress(key, "Lead", askIdx, showUi: true);
-            return SetBool(MarkedFlag(key), true, progIdx);
+            return askIdx;
         }
 
         // Single-pick confirmation: avoids repeating Note_<key> after the player just read it.
@@ -1495,12 +1560,18 @@ public static partial class PinwickMergeProvider
             return SetBool(MarkedFlag(key), true, progIdx);
         }
 
-        public byte[] BuildBinary(short entryIdx)
+        public byte[] BuildBinary(short entryIdx, short? debugEntryIdx = null)
         {
             _fc.EntryPoints.Add("Menu", new EntryPoint {
                 EventIndex = entryIdx,
                 SubFlowEventIndices = []
             });
+            if (debugEntryIdx.HasValue) {
+                _fc.EntryPoints.Add("Debug", new EntryPoint {
+                    EventIndex = debugEntryIdx.Value,
+                    SubFlowEventIndices = []
+                });
+            }
 
             var bfev = new BfevFile {
                 FileName = "CC_HO_Deck",
@@ -1511,7 +1582,7 @@ public static partial class PinwickMergeProvider
         }
     }
 
-    private static (byte[] DeckFlowBytes, byte[] DeckMsbtBytes) BuildDeckFlowAndMsbt(
+    private static (byte[] DeckFlowBytes, byte[] DeckMsbtBytes, bool HasAnyDebug) BuildDeckFlowAndMsbt(
         List<CompiledLead> leads, List<SheetGroup> sheets, DialogueOverrides? dialogue = null, bool enableDebug = false)
     {
         var msgs = new Dictionary<string, string[]>(StringComparer.Ordinal) {
@@ -1548,7 +1619,7 @@ public static partial class PinwickMergeProvider
             [915] = "That's enough for now.",
             [916] = "Next page...",
             [917] = "Next flags...",
-            [918] = "Other mods.",
+            [918] = "Back.",
             [919] = "Exit.",
         };
 
@@ -1802,6 +1873,7 @@ public static partial class PinwickMergeProvider
 
         List<short> deckEntries = [];
         List<(short AskIdx, short ReturnTarget)> deferredTopDebugAsks = [];
+        short? debugEntryIdx = null;
         foreach (var sheet in sheets) {
             short deckAsk = singleSheet
                 ? ctx.Ask($"Deck_{sheet.Key}", hasAnyDebug ? [280, 301, 911, 291] : [280, 301, 291])
@@ -1828,13 +1900,13 @@ public static partial class PinwickMergeProvider
                 markAll = BuildBulkWithBreak(sheet.Leads, alreadyHaveGroup);
             }
 
-            var pages = Paginate(sheet.Leads);
-            var pageAsks = new short[pages.Count];
+            var pages = PaginateForward(sheet.Leads, nonLastMax: 4, lastMax: 5);
+            var pageAsks = new DeckFlowBuilder.AskNode[pages.Count];
             for (int pi = 0; pi < pages.Count; pi++) {
                 List<int> cids = [.. pages[pi].Select(l => 1000 + leadIndex[l.Key])];
                 if (pi < pages.Count - 1) cids.Add(900);
                 cids.Add(901);
-                pageAsks[pi] = ctx.Ask("Pick", [.. cids]);
+                pageAsks[pi] = ctx.AskChoice("Pick", [.. cids], choiceCancelNo: 0);
             }
 
             for (int pi = 0; pi < pages.Count; pi++) {
@@ -1846,23 +1918,23 @@ public static partial class PinwickMergeProvider
                     if (leadHasDebug) {
                         noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 911, 901]);
                         short singleDbg = BuildLeadDebugSubmenu(lead, noteAsk, returnChoiceId: 912);
-                        ctx.Menu(noteAsk, [markOne, singleDbg, pageAsks[pi]]);
+                        ctx.Menu(noteAsk, [markOne, singleDbg, pageAsks[pi].EntryIdx]);
                     }
                     else {
                         noteAsk = ctx.Ask($"Note_{lead.Key}", [320, 901]);
-                        ctx.Menu(noteAsk, [markOne, pageAsks[pi]]);
+                        ctx.Menu(noteAsk, [markOne, pageAsks[pi].EntryIdx]);
                     }
 
-                    short scrubSingle = ctx.SilentScrub(lead.Key, pageAsks[pi]);
+                    short scrubSingle = ctx.SilentScrub(lead.Key, pageAsks[pi].EntryIdx);
                     short alreadyMarked;
                     if (leadHasDebug) {
                         alreadyMarked = ctx.Ask("AlreadyMarked", [910, 911, 913], choiceCancelNo: 0);
                         short markedDbg = BuildLeadDebugSubmenu(lead, alreadyMarked, returnChoiceId: 912);
-                        ctx.Menu(alreadyMarked, [pageAsks[pi], markedDbg, scrubSingle]);
+                        ctx.Menu(alreadyMarked, [pageAsks[pi].EntryIdx, markedDbg, scrubSingle]);
                     }
                     else {
                         alreadyMarked = ctx.Ask("AlreadyMarked", [910, 913], choiceCancelNo: 0);
-                        ctx.Menu(alreadyMarked, [pageAsks[pi], scrubSingle]);
+                        ctx.Menu(alreadyMarked, [pageAsks[pi].EntryIdx, scrubSingle]);
                     }
 
                     short entry = ctx.QueryBool(MarkedFlag(lead.Key), alreadyMarked, noteAsk);
@@ -1870,28 +1942,29 @@ public static partial class PinwickMergeProvider
                         short alreadyBegun;
                         if (leadHasDebug) {
                             alreadyBegun = ctx.Ask("AlreadyBegun", [911, 901], choiceCancelNo: 0);
-                            short begunDbg = BuildLeadDebugSubmenu(lead, pageAsks[pi], returnChoiceId: 912);
-                            ctx.Menu(alreadyBegun, [begunDbg, pageAsks[pi]]);
+                            short begunDbg = BuildLeadDebugSubmenu(lead, pageAsks[pi].EntryIdx, returnChoiceId: 912);
+                            ctx.Menu(alreadyBegun, [begunDbg, pageAsks[pi].EntryIdx]);
                         }
                         else {
-                            alreadyBegun = ctx.Talk("AlreadyBegun", pageAsks[pi]);
+                            alreadyBegun = ctx.Talk("AlreadyBegun", pageAsks[pi].EntryIdx);
                         }
                         entry = ctx.QueryBoolExp(ExpName(lead.Key), alreadyBegun, entry);
                     }
                     targets.Add(entry);
                 }
-                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1]);
-                targets.Add(pi > 0 ? pageAsks[pi - 1] : deckAsk);
+                if (pi < pages.Count - 1) targets.Add(pageAsks[pi + 1].EntryIdx);
+                targets.Add(pi > 0 ? pageAsks[pi - 1].EntryIdx : deckAsk);
                 ctx.Menu(pageAsks[pi], [.. targets]);
             }
 
             if (singleSheet && hasAnyDebug) {
                 short topDebug = BuildDebugMenuForLeads(debugLeads);
-                ctx.Menu(deckAsk, [markEverything, pageAsks[0], topDebug, leave]);
+                debugEntryIdx = topDebug;
+                ctx.Menu(deckAsk, [markEverything, pageAsks[0].EntryIdx, topDebug, leave]);
                 ctx.Menu(alreadyHaveAll, [topDebug, leave]);
             }
             else {
-                ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0], singleSheet ? leave : topAsk]);
+                ctx.Menu(deckAsk, [singleSheet ? markEverything : markAll, pageAsks[0].EntryIdx, singleSheet ? leave : topAsk]);
             }
             deckEntries.Add(deckAsk);
         }
@@ -1904,6 +1977,7 @@ public static partial class PinwickMergeProvider
             ctx.Menu(topAsk, [.. deckEntries, rootAsk]);
             if (hasAnyDebug) {
                 short topDebug = BuildDebugMenuForLeads(debugLeads);
+                debugEntryIdx = topDebug;
                 ctx.Menu(rootAsk, [markEverything, topAsk, topDebug, leave]);
                 ctx.Menu(alreadyHaveAll, [topDebug, leave]);
                 foreach (var (askIdx, returnTarget) in deferredTopDebugAsks) {
@@ -1927,7 +2001,7 @@ public static partial class PinwickMergeProvider
             rootEntry = ctx.QueryBoolExp(ExpName(lead.Key), unset, rootEntry);
         }
 
-        byte[] flowBytes = ctx.BuildBinary(rootEntry);
+        byte[] flowBytes = ctx.BuildBinary(rootEntry, debugEntryIdx);
 
         var deckMsbt = new Msbt();
         foreach (var k in ctx.UsedMsgs.OrderBy(static x => x, StringComparer.Ordinal)) {
@@ -1939,7 +2013,7 @@ public static partial class PinwickMergeProvider
         using var msbtStream = new MemoryStream();
         deckMsbt.WriteBinary(msbtStream);
 
-        return (flowBytes, msbtStream.ToArray());
+        return (flowBytes, msbtStream.ToArray(), hasAnyDebug);
     }
 
     private static byte[] BuildChallengeChangelogByml(List<CompiledLead> leads)
@@ -2282,6 +2356,99 @@ public static partial class PinwickMergeProvider
         protected override string GetFileName(string input) => input;
     }
 
+    private static byte[] PatchGreetingFlowWithDebug(byte[] rawOrCompressedFlow, ITkRom tkRom)
+    {
+        int dictId = 1;
+        byte[] raw;
+        if (TkZstd.IsCompressed(rawOrCompressedFlow)) {
+            raw = tkRom.Zstd.Decompress(rawOrCompressedFlow, out dictId);
+            if (dictId <= 0) {
+                dictId = 1;
+            }
+        }
+        else {
+            raw = rawOrCompressedFlow;
+        }
+
+        var bfev = BfevFile.FromBinary(raw);
+        var fc = bfev.Flowchart ?? throw new InvalidOperationException("Npc_CC_HO_Cartographer.bfevfl missing flowchart.");
+
+        int gsIdx = FindActorIndex(fc, "GameSystemActor");
+        if (gsIdx < 0) {
+            throw new InvalidOperationException("Npc_CC_HO_Cartographer.bfevfl missing GameSystemActor.");
+        }
+        var gsActor = fc.Actors[gsIdx];
+        int qry4Idx = gsActor.Queries.IndexOf("EventQueryTalkChoice4");
+        if (qry4Idx < 0) {
+            qry4Idx = gsActor.Queries.Count;
+            gsActor.Queries.Add("EventQueryTalkChoice4");
+        }
+
+        short debugSubflowIdx = (short)fc.Events.Count;
+        fc.Events.Add(new SubflowEvent("CC_HO_Deck_Debug") {
+            FlowchartName = "CC_HO_Deck",
+            EntryPointName = "Debug",
+            Parameters = new Container(),
+            NextEventIndex = -1
+        });
+        if (fc.EntryPoints.TryGetValue("Talk", out var talkEp) && !talkEp.SubFlowEventIndices.Contains(debugSubflowIdx)) {
+            talkEp.SubFlowEventIndices.Add(debugSubflowIdx);
+        }
+
+        HashSet<string> greetingMsgIds = new(StringComparer.Ordinal) {
+            "EventFlowMsg/Npc_CC_HO_Cartographer:Talk_Recent",
+            "EventFlowMsg/Npc_CC_HO_Cartographer:Talk_Again",
+            "EventFlowMsg/Npc_CC_HO_Cartographer:Talk_Hello",
+            "EventFlowMsg/Npc_CC_HO_Cartographer:Talk_MainFirst"
+        };
+
+        int patched = 0;
+        for (int i = 0; i < debugSubflowIdx; i++) {
+            if (fc.Events[i] is not ActionEvent talkEv || talkEv.Parameters is null) continue;
+            if (!talkEv.Parameters.TryGetValue("MessageId", out var mid) || !greetingMsgIds.Contains(mid.String ?? string.Empty)) continue;
+            if (talkEv.NextEventIndex < 0 || talkEv.NextEventIndex >= debugSubflowIdx) continue;
+            if (fc.Events[talkEv.NextEventIndex] is not SwitchEvent swEv) continue;
+            if (swEv.SwitchCases.Count != 3) continue;
+
+            // Expand opening menu from 3 choices (Notes / Who / Never mind) to 4 choices (Notes / Who / DEBUG / Never mind [B])
+            talkEv.Parameters["ChoiceNumber"] = new ContainerItem { Int = 4 };
+            talkEv.Parameters["ChoiceLabel1"] = new ContainerItem { Int = 100 };
+            talkEv.Parameters["ChoiceLabel2"] = new ContainerItem { Int = 101 };
+            talkEv.Parameters["ChoiceLabel3"] = new ContainerItem { Int = 103 };
+            talkEv.Parameters["ChoiceLabel4"] = new ContainerItem { Int = 102 };
+            talkEv.Parameters["ChoiceCancelNo"] = new ContainerItem { Int = 0 };
+
+            ushort notesTarget = swEv.SwitchCases[0].EventIndex;
+            ushort whoTarget = swEv.SwitchCases[1].EventIndex;
+            ushort byeTarget = swEv.SwitchCases[2].EventIndex;
+            swEv.ActorIndex = (short)gsIdx;
+            swEv.ActorQueryIndex = (short)qry4Idx;
+            swEv.SwitchCases.Clear();
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(0, notesTarget));
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(1, whoTarget));
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(2, (ushort)debugSubflowIdx));
+            swEv.SwitchCases.Add(new SwitchEvent.SwitchCase(3, byeTarget));
+            patched++;
+        }
+
+        if (patched == 0) {
+            TkLog.Instance.LogWarning("[Pinwick] Greeting flow did not match expected 3-choice template; leaving unchanged.");
+            return rawOrCompressedFlow;
+        }
+
+        byte[] updatedBin = bfev.ToBinary();
+        using var compressed = tkRom.Zstd.Compress(updatedBin, zsDictionaryId: dictId);
+        return compressed.Span.ToArray();
+    }
+
+    private static bool HasCustomGreetingFlowOverride(string? pinwickRootDir)
+    {
+        if (string.IsNullOrWhiteSpace(pinwickRootDir)) return false;
+        var dir = Path.Combine(pinwickRootDir, "romfs", "Event", "EventFlow");
+        return File.Exists(Path.Combine(dir, "Npc_CC_HO_Cartographer.bfevfl"))
+            || File.Exists(Path.Combine(dir, "Npc_CC_HO_Cartographer.bfevfl.zs"));
+    }
+
     private static TkChangelog BuildPinwickChangelog(List<CompiledLead> leads, string[] locales, ITkRom tkRom, string? pinwickRootDir = null, bool enableDebug = false)
     {
         var dialogue = LoadDialogueOverrides(pinwickRootDir);
@@ -2289,7 +2456,7 @@ public static partial class PinwickMergeProvider
 
         // 1. Dynamic EventFlow: CC_HO_Deck.bfevfl (compressed with TOTK zs.zsdic = dict 1)
         var sheets = GroupLeads(leads, dialogue);
-        var (deckFlowRaw, deckMsbtBytes) = BuildDeckFlowAndMsbt(leads, sheets, dialogue, enableDebug);
+        var (deckFlowRaw, deckMsbtBytes, hasAnyDebug) = BuildDeckFlowAndMsbt(leads, sheets, dialogue, enableDebug);
         using (var compressedDeck = tkRom.Zstd.Compress(deckFlowRaw, zsDictionaryId: 1)) {
             files["romfs/Event/EventFlow/CC_HO_Deck.bfevfl"] = compressedDeck.Span.ToArray();
         }
@@ -2299,6 +2466,13 @@ public static partial class PinwickMergeProvider
             TkFileAttributes.HasZsExtension,
             zsDictionaryId: -1));
 
+        // 1b. When Debug is enabled and at least one active lead has debug flags, offer DEBUG directly in Pinwick's first menu
+        if (hasAnyDebug
+            && !HasCustomGreetingFlowOverride(pinwickRootDir)
+            && files.TryGetValue("romfs/Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl", out var greetFlowBytes)) {
+            files["romfs/Event/EventFlow/Npc_CC_HO_Cartographer.bfevfl"] = PatchGreetingFlowWithDebug(greetFlowBytes, tkRom);
+        }
+
         // 2. Dynamic Mals: start from static shell Mals (ActorMsg/Npc.msbt + Npc_CC_HO_Cartographer.msbt),
         //    apply any live dialogue.json npc_name/greeting overrides, then add Deck + ChallengeMsg
         var baseMalsRel = changelog.MalsFiles.FirstOrDefault() ?? "Mals/USen.Product.sarc";
@@ -2307,31 +2481,34 @@ public static partial class PinwickMergeProvider
             ? Sarc.FromBinary(baseMalsBytes)
             : new Sarc();
 
-        if (dialogue is not null) {
-            if (!string.IsNullOrWhiteSpace(dialogue.NpcName)) {
-                var npcMsbt = baseMalsSarc.TryGetValue("ActorMsg/Npc.msbt", out var npcBytes)
-                    ? Msbt.FromBinary(npcBytes)
-                    : new Msbt();
-                npcMsbt["Npc_CC_HO_Cartographer_Name"] = new MsbtEntry { Text = dialogue.NpcName };
-                using var nms = new MemoryStream();
-                npcMsbt.WriteBinary(nms);
-                baseMalsSarc["ActorMsg/Npc.msbt"] = nms.ToArray();
-            }
+        if (dialogue is not null && !string.IsNullOrWhiteSpace(dialogue.NpcName)) {
+            var npcMsbt = baseMalsSarc.TryGetValue("ActorMsg/Npc.msbt", out var npcBytes)
+                ? Msbt.FromBinary(npcBytes)
+                : new Msbt();
+            npcMsbt["Npc_CC_HO_Cartographer_Name"] = new MsbtEntry { Text = dialogue.NpcName };
+            using var nms = new MemoryStream();
+            npcMsbt.WriteBinary(nms);
+            baseMalsSarc["ActorMsg/Npc.msbt"] = nms.ToArray();
+        }
 
-            if (dialogue.GreetingPlain.Count > 0 || dialogue.GreetingBoxes.Count > 0) {
-                var greetMsbt = baseMalsSarc.TryGetValue("EventFlowMsg/Npc_CC_HO_Cartographer.msbt", out var greetBytes)
-                    ? Msbt.FromBinary(greetBytes)
-                    : new Msbt();
+        if (hasAnyDebug || (dialogue is not null && (dialogue.GreetingPlain.Count > 0 || dialogue.GreetingBoxes.Count > 0))) {
+            var greetMsbt = baseMalsSarc.TryGetValue("EventFlowMsg/Npc_CC_HO_Cartographer.msbt", out var greetBytes)
+                ? Msbt.FromBinary(greetBytes)
+                : new Msbt();
+            if (hasAnyDebug) {
+                greetMsbt["0103"] = new MsbtEntry { Text = "DEBUG" };
+            }
+            if (dialogue is not null) {
                 foreach (var (k, v) in dialogue.GreetingPlain) {
                     greetMsbt[k] = new MsbtEntry { Text = v };
                 }
                 foreach (var (k, lines) in dialogue.GreetingBoxes) {
                     greetMsbt[k] = new MsbtEntry { Text = RenderBoxText(lines) };
                 }
-                using var gms = new MemoryStream();
-                greetMsbt.WriteBinary(gms);
-                baseMalsSarc["EventFlowMsg/Npc_CC_HO_Cartographer.msbt"] = gms.ToArray();
             }
+            using var gms = new MemoryStream();
+            greetMsbt.WriteBinary(gms);
+            baseMalsSarc["EventFlowMsg/Npc_CC_HO_Cartographer.msbt"] = gms.ToArray();
         }
 
         baseMalsSarc["EventFlowMsg/CC_HO_Deck.msbt"] = deckMsbtBytes;
