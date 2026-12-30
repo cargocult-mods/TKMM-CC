@@ -1248,6 +1248,47 @@
               IsVisible="{Binding IsReviewScreenVisible}"
               RowDefinitions="Auto,*">
             <Grid.DataTemplates>
+                <DataTemplate DataType="{x:Type pages:ReviewModGroup}">
+                    <Expander Margin="0,0,0,6" Padding="0,5,0,0"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+                        <Expander.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock FontWeight="SemiBold" VerticalAlignment="Center"
+                                           Text="{Binding Mod.Name}" />
+                                <TextBlock Opacity="0.65" VerticalAlignment="Center"
+                                           Text="{Binding ItemCount, StringFormat='({0})'}" />
+                                <Border Classes="review-pill-new" Padding="8,2" CornerRadius="10"
+                                        VerticalAlignment="Center" IsVisible="{Binding HasNew}">
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="#ffffff"
+                                               Text="{Binding NewCount, StringFormat='{}{0} new'}" />
+                                </Border>
+                            </StackPanel>
+                        </Expander.Header>
+                        <StackPanel>
+                            <ItemsControl ItemsSource="{Binding RootItems}" />
+                            <ItemsControl ItemsSource="{Binding Sections}" />
+                        </StackPanel>
+                    </Expander>
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type pages:ReviewOptionSection}">
+                    <Expander Margin="0,0,0,5" Padding="0,5,0,0"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              IsExpanded="{Binding IsExpanded, Mode=TwoWay}">
+                        <Expander.Header>
+                            <StackPanel Background="Transparent" Orientation="Horizontal"
+                                        ToolTip.HorizontalOffset="8"
+                                        ToolTip.Tip="{Binding Group, Converter={x:Static converters:OptionGroupConverters.GroupHeaderTooltip}}">
+                                <pi:Icon Margin="0,0,5,0" Value="{Binding Group.IconName}"
+                                         IsVisible="{Binding Group.IconName, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                                <TextBlock Text="{Binding Group.Name}" />
+                                <TextBlock Opacity="0.65"
+                                           Text="{Binding Group.Type, Mode=OneWay, Converter={x:Static converters:OptionGroupConverters.TypeLabel}}" />
+                            </StackPanel>
+                        </Expander.Header>
+                        <ItemsControl ItemsSource="{Binding Items}" />
+                    </Expander>
+                </DataTemplate>
                 <DataTemplate DataType="{x:Type pages:ReviewItemViewModel}">
                     <Border Margin="0,0,0,6"
                             Padding="12,9"
@@ -1271,22 +1312,14 @@
                                            Text="{Binding StatusLabel}" />
                             </Border>
 
-                            <!-- Module + optional parent pack -->
-                            <StackPanel Grid.Column="1"
-                                        Margin="6,0,10,0"
-                                        VerticalAlignment="Center"
-                                        Spacing="1">
-                                <TextBlock FontSize="13"
-                                           FontWeight="SemiBold"
-                                           Text="{Binding TitleWithVersion}"
-                                           TextTrimming="CharacterEllipsis"
-                                           ToolTip.Tip="{Binding TitleWithVersion}" />
-                                <TextBlock FontSize="11"
-                                           Opacity="0.65"
-                                           IsVisible="{Binding ShowParentModName}"
-                                           Text="{Binding ParentModName}"
-                                           TextTrimming="CharacterEllipsis" />
-                            </StackPanel>
+                            <TextBlock Grid.Column="1"
+                                       Margin="6,0,10,0"
+                                       VerticalAlignment="Center"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Text="{Binding TitleWithVersion}"
+                                       TextTrimming="CharacterEllipsis"
+                                       ToolTip.Tip="{Binding TitleWithVersion}" />
 
                             <!-- Short check / what's new summary -->
                             <TextBlock Grid.Column="2"
@@ -1504,8 +1537,8 @@
                         <TextBlock Grid.Column="5" FontSize="11" FontWeight="SemiBold" Opacity="0.6" Text="WARNING" />
                     </Grid>
 
-                    <!-- Main unplayed list (New first, then Carried) -->
-                    <ItemsControl ItemsSource="{Binding PendingReviewItems}"
+                    <!-- Pending in profile and Options order -->
+                    <ItemsControl ItemsSource="{Binding PendingReview.Mods}"
                                   IsVisible="{Binding HasPendingReviewItems}" />
 
                     <!-- All caught up empty state -->
@@ -1545,7 +1578,7 @@
                             </StackPanel>
                         </Expander.Header>
                         <ItemsControl Margin="0,6,0,0"
-                                      ItemsSource="{Binding NotYetSignedOffItems}" />
+                                      ItemsSource="{Binding NotYetSignedOff.Mods}" />
                     </Expander>
 
                     <!-- Folded: Fully reviewed items from this run (for quick undo) -->
@@ -1559,7 +1592,7 @@
                             </StackPanel>
                         </Expander.Header>
                         <ItemsControl Margin="0,6,0,0"
-                                      ItemsSource="{Binding ReviewedItems}" />
+                                      ItemsSource="{Binding Reviewed.Mods}" />
                     </Expander>
                 </StackPanel>
             </ScrollViewer>

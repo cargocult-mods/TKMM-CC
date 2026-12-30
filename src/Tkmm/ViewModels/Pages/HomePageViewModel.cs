@@ -40,9 +40,10 @@ public partial class HomePageViewModel : ObservableObject
 
     public static CodePatchAuditTracker CodePatchTracker => CodePatchAuditTracker.Shared;
 
-    public ObservableCollection<ReviewItemViewModel> PendingReviewItems { get; } = [];
-    public ObservableCollection<ReviewItemViewModel> NotYetSignedOffItems { get; } = [];
-    public ObservableCollection<ReviewItemViewModel> ReviewedItems { get; } = [];
+    public ReviewBucket PendingReview { get; } = new();
+    public ReviewBucket NotYetSignedOff { get; } = new();
+    public ReviewBucket Reviewed { get; } = new();
+    public IReadOnlyList<ReviewItemViewModel> PendingReviewItems => PendingReview.Items;
 
     public ObservableCollection<CodePatchListItemViewModel> CodePatchRows { get; } = [];
 
@@ -785,7 +786,6 @@ public partial class HomePageViewModel : ObservableObject
                     profileMod: pm,
                     option: opt,
                     displayName: entry.DisplayName,
-                    parentModName: entry.ModName,
                     versionDisplay: entry.VersionDisplay,
                     isNewThisRun: entry.IsNewThisRun,
                     checkSummary: checkSummary,
@@ -812,26 +812,20 @@ public partial class HomePageViewModel : ObservableObject
             }
         }
 
-        // Order pending items: New first, then Carried (preserving merge order within each group
-        // so clicking Started highlights the row in place without jumping under the cursor).
-        var orderedPending = nextPending
-            .OrderByDescending(static x => x.IsNewThisRun)
-            .ToList();
+        PendingReview.Refresh(profile, run?.MergedAtUtc, nextPending);
+        NotYetSignedOff.Refresh(profile, run?.MergedAtUtc, nextNotSignedOff);
+        Reviewed.Refresh(profile, run?.MergedAtUtc, nextReviewed);
 
-        ReplaceCollection(PendingReviewItems, orderedPending);
-        ReplaceCollection(NotYetSignedOffItems, nextNotSignedOff);
-        ReplaceCollection(ReviewedItems, nextReviewed);
-
-        ReviewNewCount = orderedPending.Count(static x => x.IsNewThisRun);
-        ReviewStartedCount = orderedPending.Count(static x => x.IsStarted);
-        ReviewCarriedCount = orderedPending.Count(static x => !x.IsNewThisRun);
-        ReviewPendingCount = orderedPending.Count;
+        ReviewNewCount = PendingReviewItems.Count(static x => x.IsNewThisRun);
+        ReviewStartedCount = PendingReviewItems.Count(static x => x.IsStarted);
+        ReviewCarriedCount = PendingReviewItems.Count(static x => !x.IsNewThisRun);
+        ReviewPendingCount = PendingReviewItems.Count;
         HasReviewNew = ReviewNewCount > 0;
         HasReviewStarted = ReviewStartedCount > 0;
         HasReviewCarried = ReviewCarriedCount > 0;
-        HasPendingReviewItems = orderedPending.Count > 0;
-        HasUnplayedReviewItems = orderedPending.Any(static x => !x.IsStarted);
-        AllReviewItemsPlayed = orderedPending.Count == 0;
+        HasPendingReviewItems = PendingReviewItems.Count > 0;
+        HasUnplayedReviewItems = PendingReviewItems.Any(static x => !x.IsStarted);
+        AllReviewItemsPlayed = PendingReviewItems.Count == 0;
 
         HasNotYetSignedOff = nextNotSignedOff.Count > 0;
         NotYetSignedOffHeader = $"Not yet signed off ({nextNotSignedOff.Count})";
@@ -856,8 +850,8 @@ public partial class HomePageViewModel : ObservableObject
             && Config.Shared.EnablePostMergeReviewScreen
             && run is { Items.Count: > 0 };
         ShowReviewToolbarButton = canShowToolbar;
-        ReviewToolbarButtonText = orderedPending.Count > 0
-            ? $"Review ({orderedPending.Count})"
+        ReviewToolbarButtonText = PendingReviewItems.Count > 0
+            ? $"Review ({PendingReviewItems.Count})"
             : "Review";
     }
 
